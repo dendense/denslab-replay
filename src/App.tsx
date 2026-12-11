@@ -155,6 +155,20 @@ export default function App() {
 
   useEffect(() => { redrawOrders(account) }, [account, redrawOrders, paneGen])
 
+  // ---------- candle close countdown ----------
+  const updateCountdowns = useCallback(() => {
+    const f = feed.current
+    if (!f) return
+    const now = f.mode === "replay" ? f.cursor : Date.now() / 1000
+    mainPane.current?.ctrl.updateCountdown(now)
+    pairPane.current?.ctrl.updateCountdown(now)
+  }, [])
+  useEffect(() => {
+    updateCountdowns()
+    const id = setInterval(updateCountdowns, 500)
+    return () => clearInterval(id)
+  }, [updateCountdowns])
+
   // ---------- indicators ----------
   const ind = settings.indicators
   const indRef = useRef(ind)
@@ -320,12 +334,13 @@ export default function App() {
       setCursor(f.cursor)
       if (r.newBar) redrawOverlays()
       redrawIndicators()
+      updateCountdowns()
       setTick((n) => n + 1)
       return true
     } finally {
       busy.current = false
     }
-  }, [spec, redrawOverlays, redrawIndicators])
+  }, [spec, redrawOverlays, redrawIndicators, updateCountdowns])
 
   const stepRef = useRef(applyStep)
   stepRef.current = applyStep

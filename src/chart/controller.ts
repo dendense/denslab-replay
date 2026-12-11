@@ -32,6 +32,7 @@ import {
   type Zone,
 } from "./drawings"
 import type { MacdOut, Point } from "@/lib/indicators"
+import { CountdownPrimitive, candleRemaining, fmtCountdown } from "./countdown"
 
 export interface CandleTheme {
   up: string
@@ -80,6 +81,8 @@ export class ChartController {
   private draftClicks = 0
   private ro: ResizeObserver
   private syncing = false
+  private countdown = new CountdownPrimitive()
+  private theme: CandleTheme = CANDLE_THEMES.openmarket
   private emas = new Map<number, ISeriesApi<"Line">>()
   private osc: { macd?: { line: ISeriesApi<"Line">; signal: ISeriesApi<"Line">; hist: ISeriesApi<"Histogram"> }; rsi?: ISeriesApi<"Line"> } = {}
 
@@ -117,6 +120,7 @@ export class ChartController {
     this.setCandleTheme(CANDLE_THEMES.openmarket)
     this.prim = new DrawingPrimitive(this.index, digits)
     this.candles.attachPrimitive(this.prim)
+    this.candles.attachPrimitive(this.countdown)
 
     this.chart.subscribeCrosshairMove(this.onCrosshair)
     this.chart.timeScale().subscribeVisibleLogicalRangeChange(this.onRange)
@@ -138,6 +142,7 @@ export class ChartController {
   }
 
   setCandleTheme(t: CandleTheme) {
+    this.theme = t
     this.candles.applyOptions({ upColor: t.up, downColor: t.down, wickUpColor: t.upWick, wickDownColor: t.downWick, borderUpColor: t.upBorder, borderDownColor: t.downBorder, borderVisible: true })
     if (this.bars.length) this.volume.setData(this.bars.map((b) => this.volBar(b)))
   }
@@ -253,6 +258,15 @@ export class ChartController {
   setSessions(s: SessionBox[]) {
     this.prim.update({ sessions: s })
   }
+  /** Refresh the candle close countdown; `now` is the wall clock live, the cursor in replay. */
+  updateCountdown(now: number) {
+    const last = this.bars[this.bars.length - 1]
+    const left = candleRemaining(last?.time, this.stepSec, now)
+    if (!last || left == null) return this.countdown.set(0, "", "", "")
+    const bg = last.close >= last.open ? this.theme.upBorder : this.theme.downBorder
+    this.countdown.set(last.close, fmtCountdown(left), bg, isLight(bg) ? "#0c0b0b" : "#ffffff")
+  }
+
   setZones(z: Zone[]) {
     this.prim.update({ zones: z })
   }
@@ -563,4 +577,11 @@ export class ChartController {
     if (r && r.from < 30) this.ev.onNeedOlder?.()
     if (!this.syncing && r && this.bars.length) this.ev.onRangeChange?.({ from: this.index.toTime(r.from), to: this.index.toTime(r.to) })
   }
+}
+
+function isLight(hex: string) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return false
+  const n = parseInt(m[1], 16)
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150
 }

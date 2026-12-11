@@ -25,6 +25,7 @@ denslab·replay pulls the bars from the MetaTrader 5 terminal you already use, t
 - **Candles that form like live.** In replay, the candle on screen is built from the lowest timeframe you have synced. An H1 candle grows minute by minute when M1 data exists, so you see wicks form in order.
 - **Play, step and jump.** Play at 1× to 32×, step one bar (→), close the current candle (Shift+→), or jump to a date. Change timeframe mid-replay without losing your place.
 - **SMT divergence.** XAUUSD is paired with XAGUSD, NAS100 with the S&P 500. The correlated chart sits below with synced time, crosshair and zoom, and SMT swings are marked on both. In replay the detection only uses bars you have already seen.
+- **Candle close countdown** under the last price on every timeframe, on both charts. Live it follows the clock; in replay it follows the replay cursor.
 - **Indicators, off by default.** EMA 50/100/200, MACD (12, 26, 9), RSI (14) and fair value gaps from the 15m, 30m, 1h and 4h charts, switched on from the Indicators menu in the top bar.
 - **Drawing tools.** Trend line, ray, extended line, horizontal line and ray, vertical line, rectangle, Fibonacci retracement, long and short position, text and measure. Magnet snaps to OHLC. Drawings are stored per symbol, in price and time, so they stay put across timeframes. Undo and redo included.
 - **Simulated trading.** Market, limit and stop orders with stop loss and take profit, sized by lots or by % risk. Spread comes from each MT5 bar or a fixed value. Drag SL/TP lines on the chart; turn a long/short drawing into an order in one click.
@@ -265,6 +266,7 @@ Buka <http://localhost:5178>.
 - **Spasi** untuk play/pause, **→** maju satu bar, **Shift+→** tutup candle berjalan.
 - Order Market/Limit/Stop dengan SL/TP, ukuran lot atau % risiko. Garis SL/TP bisa digeser di chart.
 - Tool Long/Short bisa langsung dijadikan order lewat tombol **Place order**.
+- Hitung mundur candle close tampil di bawah harga terakhir pada setiap TF. Di replay, hitungannya mengikuti kursor replay.
 - Menu **Indicators** di top bar: EMA 50/100/200, MACD, RSI, dan FVG 15M/30M/1H/4H. Semua mati secara default. FVG tipis disembunyikan: gap minimal 0,5 × ATR(14) di TF-nya (atur di Settings → FVG minimum size).
 - Statistik: net profit, win rate, profit factor, rata-rata R, drawdown, kurva equity, hasil per sesi.
 - Simbol harus tampil di **Market Watch** MT5 supaya history-nya bisa diambil.
