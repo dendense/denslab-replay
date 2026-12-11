@@ -20,6 +20,9 @@ export function TradePanel(p: {
   onClose: (id: string) => void
   onCloseAll: () => void
   onModify: (id: string, patch: { sl?: number | null; tp?: number | null }) => void
+  mode: "live" | "replay"
+  /** Live only: start the paper account over. */
+  onReset?: () => void
 }) {
   const [type, setType] = useState<broker.OrderType>("market")
   const [lots, setLots] = useState("0.10")
@@ -65,7 +68,7 @@ export function TradePanel(p: {
 
   const f = (v: number) => fmtPrice(v, d)
   return (
-    <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border bg-card" aria-label="Simulated trading">
+    <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border bg-card" aria-label={p.mode === "live" ? "Paper trading" : "Simulated trading"}>
       <section className="grid grid-cols-2 gap-x-3 gap-y-1 border-b border-border p-3 text-[12px]">
         <Stat k="Balance" v={fmtMoney(p.account.balance)} />
         <Stat k="Equity" v={fmtMoney(equity)} tone={float > 0 ? "up" : float < 0 ? "down" : undefined} />
@@ -124,7 +127,12 @@ export function TradePanel(p: {
           </Button>
         </div>
         <p className="text-[11px] leading-snug text-muted-foreground">
-          Simulated fills on replay bars. Spread {Math.round(spread / pt)} pts. Drag SL/TP lines on the chart to move them.
+          {p.mode === "live" ? "Paper trading on live MT5 prices, saved per symbol." : "Simulated fills on replay bars."} Spread {Math.round(spread / pt)} pts. Drag SL/TP lines on the chart to move them.
+          {p.onReset && (
+            <button onClick={p.onReset} className="ml-1 font-semibold text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+              Reset account
+            </button>
+          )}
         </p>
       </section>
 

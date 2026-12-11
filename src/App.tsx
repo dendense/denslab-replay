@@ -16,6 +16,7 @@ import { ReplayStartDialog } from "@/components/ReplayStartDialog"
 import { Feed } from "@/replay/feed"
 import { detectSmt } from "@/replay/smt"
 import * as broker from "@/replay/broker"
+import { advance as paperAdvance, type PaperState, type Seen } from "@/replay/paper"
 import type { Drawing, OrderLine, Overlay, SessionBox, ToolId, Zone } from "@/chart/drawings"
 import { UP, DOWN } from "@/chart/drawings"
 
@@ -53,9 +54,24 @@ export default function App() {
   // Account history over replay time, so stepping back restores balance, positions and orders as
   // they were at that moment. Each entry is the state from time `t` on.
   const accHist = useRef<{ t: number; acc: broker.AccountState }[]>([])
+  // Live paper trading: the account of `paper.current.symbol`, saved under kv `paper:<symbol>`.
+  const paper = useRef<{ symbol: string; seen: Seen | null; dirty: boolean } | null>(null)
+  const savePaper = () => {
+    const pc = paper.current
+    if (!pc) return
+    pc.dirty = false
+    api.kvSet(`paper:${pc.symbol}`, { acc: accRef.current, seen: pc.seen } satisfies PaperState).catch(() => {})
+  }
+  const saveTimer = useRef(0)
   const setAccount = (a: broker.AccountState, at = cursorRef.current) => {
     accRef.current = a
     setAccountState(a)
+    if (paper.current) {
+      paper.current.dirty = true
+      clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(savePaper, 300)
+      return
+    }
     const h = accHist.current
     if (h[h.length - 1]?.acc !== a) h.push({ t: at, acc: a })
     if (h.length > 20000) h.splice(1, h.length - 20000)
@@ -73,7 +89,7 @@ export default function App() {
   const playingRef = useRef(false)
   const busy = useRef(false)
   const [paneGen, setPaneGen] = useState(0)
-  if (import.meta.env.DEV) Object.assign(window, { __replay: { mainPane, pairPane, feed, pairFeed } })
+  if (import.meta.env.DEV) Object.assign(window, { __replay: { mainPane, pairPane, feed, pairFeed, paper, accRef } })
 
   const info = cfg?.symbols[symbol]
   const pair = info?.pair && cfg?.symbols[info.pair] ? info.pair : null
@@ -171,7 +187,7 @@ export default function App() {
     const now = f.mode === "replay" ? f.cursor : Date.now() / 1000
     mainPane.current?.ctrl.updateCountdown(now)
     pairPane.current?.ctrl.updateCountdown(now)
-    mainPane.current?.ctrl.setQuick(f.mode === "replay")
+    mainPane.current?.ctrl.setQuick(f.mode === "replay" || paper.current != null)
   }, [])
   useEffect(() => {
     updateCountdowns()
@@ -301,6 +317,63 @@ export default function App() {
     if (older.length) { c.prependBars(older); redrawOverlays(); if (which === "main") redrawIndicators() }
   }, [redrawOverlays, redrawIndicators])
 
+  // ---------- live paper trading ----------
+  // Loads the symbol's paper account, then walks it through live M1 bars every 2s (catching up on
+  // bars missed while the app was closed) and saves it when it changes.
+  const specRef = useRef(spec)
+  specRef.current = spec
+  useEffect(() => {
+    if (mode !== "live" || !info) return
+    let stop = false
+    let savedAt = 0
+    const key = `paper:${symbol}`
+    const save = () => {
+      if (paper.current?.symbol !== symbol) return
+      savedAt = Date.now()
+      savePaper()
+    }
+    const tick = async () => {
+      const spec = specRef.current
+      if (!spec) return
+      const pc = paper.current
+      if (stop || !pc) return
+      try {
+        for (let page = 0; page < 40 && !stop; page++) {
+          const r = await api.latest(symbol, "M1", pc.seen?.time)
+          if (stop || paper.current !== pc) return
+          const next = paperAdvance({ acc: accRef.current, seen: pc.seen }, r.bars, spec)
+          pc.seen = next.seen
+          if (next.acc !== accRef.current) setAccount(next.acc)
+          if (r.bars.length < 500) break // caught up
+        }
+        const busy = accRef.current.positions.some((x) => x.status === "open" || x.status === "pending")
+        if (pc.dirty || (busy && Date.now() - savedAt > 10000)) save()
+      } catch { /* offline: try again next tick */ }
+    }
+    paper.current = null
+    api.kvGet<PaperState>(key).then((st) => {
+      if (stop) return
+      paper.current = { symbol, seen: st?.seen ?? null, dirty: false }
+      accRef.current = st?.acc ?? broker.newAccount(settings.balance)
+      setAccountState(accRef.current)
+      tick()
+    }).catch(() => {})
+    const id = setInterval(tick, 2000)
+    return () => {
+      stop = true
+      clearInterval(id)
+      clearTimeout(saveTimer.current)
+      if (paper.current?.dirty) save()
+      paper.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, symbol, !!info])
+
+  const resetPaper = () => {
+    if (!paper.current || !window.confirm(`Reset the ${symbol} paper account? Open trades and history are removed.`)) return
+    setAccount(broker.newAccount(settings.balance))
+  }
+
   // ---------- replay ----------
   const startReplay = (at: number, acc?: broker.AccountState) => {
     const t = Math.max(at, Date.parse(cfg!.range.from + "T00:00:00Z") / 1000)
@@ -308,6 +381,9 @@ export default function App() {
     setCursor(t)
     setStartCursor(t)
     setPlaying(false)
+    if (paper.current?.dirty) savePaper()
+    clearTimeout(saveTimer.current)
+    paper.current = null // the live paper account stays saved; replay gets its own
     accHist.current = []
     setAccount(acc ?? broker.newAccount(settings.balance))
     if (!acc) setSession(null)
@@ -407,18 +483,21 @@ export default function App() {
 
   // ---------- trading ----------
   const priceBar = feed.current?.priceBar ?? null
+  // Trading works in replay and, as paper trading on live prices, once the live account has loaded.
+  const canTrade = mode === "replay" || paper.current?.symbol === symbol
+  const nowT = () => (mode === "replay" ? cursorRef.current : Math.floor(Date.now() / 1000))
   const place = (args: broker.PlaceArgs) => {
-    if (!priceBar || !spec || mode !== "replay") return
-    setAccount(broker.place(accRef.current, args, priceBar, cursorRef.current, spec))
+    if (!priceBar || !spec || !canTrade) return
+    setAccount(broker.place(accRef.current, args, priceBar, nowT(), spec))
   }
   const closePos = (id: string) => {
-    if (!priceBar || !spec) return
-    setAccount(broker.closePosition(accRef.current, id, priceBar, cursorRef.current, spec))
+    if (!priceBar || !spec || !canTrade) return
+    setAccount(broker.closePosition(accRef.current, id, priceBar, nowT(), spec))
   }
   const closeAll = () => {
-    if (!priceBar || !spec) return
+    if (!priceBar || !spec || !canTrade) return
     let a = accRef.current
-    for (const p of a.positions) if (p.status === "open" || p.status === "pending") a = broker.closePosition(a, p.id, priceBar, cursorRef.current, spec)
+    for (const p of a.positions) if (p.status === "open" || p.status === "pending") a = broker.closePosition(a, p.id, priceBar, nowT(), spec)
     setAccount(a)
   }
   const onOrderDrag = (id: string, line: OrderLine["kind"], raw: number) => {
@@ -433,7 +512,7 @@ export default function App() {
   const quickTrade = (side: broker.Side) => {
     const pb = feed.current?.priceBar
     const bars = mainPane.current?.ctrl.bars ?? []
-    if (mode !== "replay" || !pb || !spec || !info || !bars.length) return
+    if (!canTrade || !pb || !spec || !info || !bars.length) return
     const px = side === "buy" ? pb.close + broker.spreadOf(spec, pb) : pb.close // fill: ask for longs
     const atr = atrAt(bars, bars.length - 1)
     const dist = atr > 0 ? atr * 1.5 : px * 0.002
@@ -446,8 +525,8 @@ export default function App() {
   }
 
   const useDrawing = (d: Drawing) => {
-    if (mode !== "replay" || !priceBar || !spec) {
-      window.alert("Start a replay first. Orders are simulated in replay mode.")
+    if (!canTrade || !priceBar || !spec) {
+      window.alert("The paper account is still loading. Try again in a moment.")
       return
     }
     const side = d.type === "long" ? "buy" : "sell"
@@ -650,8 +729,10 @@ export default function App() {
             </div>
           )}
         </main>
-        {mode === "replay" && spec && (
+        {spec && (mode === "replay" || paper.current) && (
           <TradePanel
+            mode={mode}
+            onReset={mode === "live" ? resetPaper : undefined}
             symbol={symbol}
             info={info}
             spec={spec}

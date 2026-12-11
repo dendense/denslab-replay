@@ -40,7 +40,7 @@ export function StatsDialog(p: {
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>Backtest statistics</DialogTitle>
-          <DialogDescription>Results of the current replay on {p.symbol}, and your saved sessions.</DialogDescription>
+          <DialogDescription>Results on {p.symbol} (the current replay, or the paper account in live mode), and your saved sessions.</DialogDescription>
         </DialogHeader>
         <Tabs defaultValue="stats">
           <div className="flex items-center justify-between gap-2">
