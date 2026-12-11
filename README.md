@@ -30,7 +30,7 @@ denslab·replay pulls the bars from the MetaTrader 5 terminal you already use, t
 - **Indicators, off by default.** EMA 50/100/200, MACD (12, 26, 9), RSI (14) and fair value gaps from the 15m, 30m, 1h and 4h charts, switched on from the Indicators menu in the top bar.
 - **Drawing tools.** Trend line, ray, extended line, horizontal line and ray, vertical line, rectangle, Fibonacci retracement, long and short position, text and measure. Magnet snaps to OHLC. Drawings are stored per symbol, in price and time, so they stay put across timeframes. Undo and redo included.
 - **Simulated trading.** Market, limit and stop orders with stop loss and take profit, sized by lots or by % risk. Spread comes from each MT5 bar or a fixed value. Drag SL/TP lines on the chart; turn a long/short drawing into an order in one click.
-- **Statistics.** Net profit, win rate, profit factor, average R, expectancy, max drawdown, an equity curve, and results per session (Asia, London, New York).
+- **Statistics.** Net profit, win rate, profit factor, average R, expectancy, max drawdown, an equity curve, and results per session (Asia, London, New York). **Export CSV** saves the closed trades. Each trade records its spread assumption: `mt5` (the spread stored with each bar), `manual` (the fixed value from Settings) or `mixed` (the mode changed while it was open), plus the spread in points at entry and exit. Two people who replay the same day can compare their spread assumptions directly instead of guessing from screenshots.
 - **Sessions you can save.** Save a replay with its trades and come back to it later.
 - **Session shading** for Asia, London and New York, and a chart time zone of your choice.
 
@@ -180,6 +180,7 @@ MetaTrader 5 ── MCP (read-only) ──▶ server/  ── SQLite (data/repla
 | `server/index.mjs` | HTTP API, and serves `dist/` after a build |
 | `src/replay/feed.ts` | Live and replay bar source, forming-candle aggregation |
 | `src/replay/broker.ts` | Order fills, SL/TP, P&amp;L, statistics |
+| `src/lib/exportCsv.ts` | Trade export with the spread assumption per trade |
 | `src/replay/smt.ts` | Pivots and SMT divergence |
 | `src/lib/indicators.ts` | EMA, MACD, RSI and fair value gaps |
 | `src/chart/` | Chart controller, drawing tools and hit testing |

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Trash2, FolderOpen } from "lucide-react"
+import { Trash2, FolderOpen, Download } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
@@ -7,6 +7,7 @@ import { api, type SessionSummary } from "@/lib/api"
 import * as broker from "@/replay/broker"
 import { fmtMoney, fmtPrice, fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { tradesCsv } from "@/lib/exportCsv"
 
 export function StatsDialog(p: {
   open: boolean
@@ -23,6 +24,16 @@ export function StatsDialog(p: {
   const reload = () => api.sessions().then(setSessions).catch(() => {})
   useEffect(() => { if (p.open) reload() }, [p.open])
   const closed = p.account.positions.filter((x) => x.status === "closed").sort((a, b) => b.closeTime! - a.closeTime!)
+  const exportCsv = () => {
+    const first = closed.reduce((t, x) => Math.min(t, x.openTime ?? Infinity), Infinity)
+    const day = new Date((Number.isFinite(first) ? first : Date.now() / 1000) * 1000).toISOString().slice(0, 10)
+    const url = URL.createObjectURL(new Blob([tradesCsv(p.account.positions, p.symbol, p.digits)], { type: "text/csv" }))
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `replay-${p.symbol}-${day}.csv`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   return (
     <Dialog open={p.open} onOpenChange={p.onOpenChange}>
@@ -32,11 +43,16 @@ export function StatsDialog(p: {
           <DialogDescription>Results of the current replay on {p.symbol}, and your saved sessions.</DialogDescription>
         </DialogHeader>
         <Tabs defaultValue="stats">
-          <TabsList>
-            <TabsTrigger value="stats">Statistics</TabsTrigger>
-            <TabsTrigger value="trades">Trades {closed.length}</TabsTrigger>
-            <TabsTrigger value="sessions">Sessions {sessions.length}</TabsTrigger>
-          </TabsList>
+          <div className="flex items-center justify-between gap-2">
+            <TabsList>
+              <TabsTrigger value="stats">Statistics</TabsTrigger>
+              <TabsTrigger value="trades">Trades {closed.length}</TabsTrigger>
+              <TabsTrigger value="sessions">Sessions {sessions.length}</TabsTrigger>
+            </TabsList>
+            <Button size="sm" variant="secondary" onClick={exportCsv} disabled={!closed.length}>
+              <Download className="size-3.5" /> Export CSV
+            </Button>
+          </div>
 
           <TabsContent value="stats" className="mt-4 flex flex-col gap-4">
             <div className="grid grid-cols-4 gap-2">
@@ -82,6 +98,7 @@ export function StatsDialog(p: {
                   <th className="font-semibold">Entry</th>
                   <th className="font-semibold">Exit</th>
                   <th className="font-semibold">Exit by</th>
+                  <th className="font-semibold">Spread</th>
                   <th className="text-right font-semibold">R</th>
                   <th className="text-right font-semibold">P/L</th>
                 </tr>
@@ -95,11 +112,12 @@ export function StatsDialog(p: {
                     <td>{fmtPrice(x.entry, p.digits)}</td>
                     <td>{x.closePrice != null ? fmtPrice(x.closePrice, p.digits) : "–"}</td>
                     <td>{x.reason}</td>
+                    <td className="text-muted-foreground">{spreadText(x)}</td>
                     <td className="text-right">{x.riskUsd ? (x.pnl! / x.riskUsd).toFixed(2) : "–"}</td>
                     <td className={cn("text-right", x.pnl! >= 0 ? "text-[#24ab7e]" : "text-destructive")}>{fmtMoney(x.pnl!)}</td>
                   </tr>
                 ))}
-                {!closed.length && <tr><td colSpan={8} className="py-8 text-center text-muted-foreground">No closed trades yet</td></tr>}
+                {!closed.length && <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">No closed trades yet</td></tr>}
               </tbody>
             </table>
           </TabsContent>
@@ -158,4 +176,11 @@ function Equity(p: { points: number[] }) {
       <path d={d} fill="none" stroke={col} strokeWidth={2} vectorEffect="non-scaling-stroke" />
     </svg>
   )
+}
+
+/** "MT5 20/23" (points at entry/exit) or "manual 200". */
+function spreadText(x: broker.Position) {
+  if (!x.spreadSrc) return "–"
+  const pts = x.spreadIn === x.spreadOut || x.spreadOut == null ? `${x.spreadIn}` : `${x.spreadIn}/${x.spreadOut}`
+  return `${x.spreadSrc === "mt5" ? "MT5" : x.spreadSrc} ${pts}`
 }

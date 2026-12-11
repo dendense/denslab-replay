@@ -26,7 +26,14 @@ export interface Position {
   riskUsd?: number // initial risk at SL, for R multiple
   session?: SessionName
   note?: string
+  /** Spread assumption: "mt5" = the spread stored with each MT5 bar, "manual" = the fixed value in Settings. */
+  spreadSrc?: SpreadSource
+  spreadIn?: number // points, at the fill
+  spreadOut?: number // points, at the exit
 }
+
+/** "mixed": the Settings spread mode changed while the trade was open. */
+export type SpreadSource = "mt5" | "manual" | "mixed"
 
 export interface AccountState {
   startBalance: number
@@ -45,7 +52,9 @@ export interface SymbolSpec {
 export const newAccount = (balance = 10000): AccountState => ({ startBalance: balance, balance, positions: [], nextId: 1 })
 
 const point = (spec: SymbolSpec) => 10 ** -spec.digits
-export const spreadOf = (spec: SymbolSpec, bar: Bar) => (spec.spreadPoints ?? bar.spread) * point(spec)
+export const spreadPts = (spec: SymbolSpec, bar: Bar) => spec.spreadPoints ?? bar.spread
+export const spreadSrcOf = (spec: SymbolSpec): SpreadSource => (spec.spreadPoints == null ? "mt5" : "manual")
+export const spreadOf = (spec: SymbolSpec, bar: Bar) => spreadPts(spec, bar) * point(spec)
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d
 
 export function pnlOf(p: Pick<Position, "side" | "entry" | "lots">, exit: number, spec: SymbolSpec) {
@@ -83,7 +92,7 @@ export function place(acc: AccountState, args: PlaceArgs, bar: Bar, cursor: numb
   let pos: Position
   if (args.type === "market") {
     const entry = args.side === "buy" ? ask : bid
-    pos = { ...base, type: "market", entry, status: "open", openTime: cursor, session: sessionOf(cursor) }
+    pos = { ...base, type: "market", entry, status: "open", openTime: cursor, session: sessionOf(cursor), spreadSrc: spreadSrcOf(spec), spreadIn: spreadPts(spec, bar) }
     pos.riskUsd = pos.sl != null ? Math.abs(pnlOf(pos, pos.sl, spec)) : undefined
   } else {
     pos = { ...base, type: args.type, entry: args.price!, status: "pending" }
@@ -91,8 +100,8 @@ export function place(acc: AccountState, args: PlaceArgs, bar: Bar, cursor: numb
   return { ...acc, positions: [...acc.positions, pos], nextId: acc.nextId + 1 }
 }
 
-function close(p: Position, price: number, time: number, reason: Position["reason"], spec: SymbolSpec): Position {
-  return { ...p, status: "closed", closePrice: price, closeTime: time, reason, pnl: round(pnlOf(p, price, spec), 2) }
+function close(p: Position, price: number, time: number, reason: Position["reason"], spec: SymbolSpec, bar: Bar): Position {
+  return { ...p, status: "closed", closePrice: price, closeTime: time, reason, pnl: round(pnlOf(p, price, spec), 2), spreadOut: spreadPts(spec, bar), spreadSrc: p.spreadSrc && p.spreadSrc !== spreadSrcOf(spec) ? "mixed" : p.spreadSrc }
 }
 
 /**
@@ -126,7 +135,7 @@ export function processBar(acc: AccountState, bar: Bar, barEnd: number, spec: Sy
         if (fillAtOpen || hit) {
           // A gap through the level fills at the open price, like a real stop/limit would.
           const entry = fillAtOpen ? (cur.side === "buy" ? a + sp : a) : cur.entry
-          cur = { ...cur, status: "open", entry, openTime: bar.time, session: sessionOf(bar.time) }
+          cur = { ...cur, status: "open", entry, openTime: bar.time, session: sessionOf(bar.time), spreadSrc: spreadSrcOf(spec), spreadIn: spreadPts(spec, bar) }
           cur.riskUsd = cur.sl != null ? Math.abs(pnlOf(cur, cur.sl, spec)) : undefined
           events.push(cur)
           filledHere = true
@@ -155,7 +164,7 @@ export function processBar(acc: AccountState, bar: Bar, barEnd: number, spec: Sy
           )
           if (gapped || (L >= lo && L <= hi)) {
             const price = gapped ? exitPx(a) : c.price
-            cur = close(cur, price, Math.min(barEnd, bar.time + 1), c.reason, spec)
+            cur = close(cur, price, Math.min(barEnd, bar.time + 1), c.reason, spec, bar)
             balance += cur.pnl!
             events.push(cur)
             break
@@ -176,7 +185,7 @@ export function closePosition(acc: AccountState, id: string, bar: Bar, cursor: n
     if (p.id !== id) return p
     if (p.status === "pending") return { ...p, status: "cancelled" as const, closeTime: cursor }
     if (p.status !== "open") return p
-    const c = close(p, p.side === "buy" ? bar.close : bar.close + sp, cursor, "manual", spec)
+    const c = close(p, p.side === "buy" ? bar.close : bar.close + sp, cursor, "manual", spec, bar)
     balance += c.pnl!
     return c
   })
