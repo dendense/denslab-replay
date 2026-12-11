@@ -144,6 +144,14 @@ export interface RenderState {
   zones: Zone[]
   hidden: boolean
   cursorTime: number | null // replay cursor: shade the future
+  quick: number | null // last price: show the long/short buttons on its line (replay only)
+}
+
+/** The quick-trade buttons on the last-price line: long above it, short below, at the right edge. */
+export function quickBoxes(y: number, W: number) {
+  const s = 18
+  const x = W - s - 6
+  return { buy: { x, y: y - s - 3, s }, sell: { x, y: y + 3, s } }
 }
 
 class Renderer implements IPrimitivePaneRenderer {
@@ -193,7 +201,9 @@ class Renderer implements IPrimitivePaneRenderer {
         for (const d of s.drawings) this.drawing(ctx, c, d, W, H, d.id === s.selected, d.id === s.hover)
       }
       if (s.draft) this.drawing(ctx, c, s.draft, W, H, true, false)
-      for (const o of s.orders) this.order(ctx, c, o, W)
+      // order labels sit left of the quick-trade buttons when those are shown
+      for (const o of s.orders) this.order(ctx, c, o, W, s.quick != null ? W - 32 : W - 8)
+      if (s.quick != null) this.quick(ctx, c, s.quick, W, s.hover)
       if (s.cursorTime != null) {
         const p = toXY(c, { time: s.cursorTime, price: 0 })
         if (p && p.x < W) {
@@ -236,7 +246,7 @@ class Renderer implements IPrimitivePaneRenderer {
     }
   }
 
-  private order(ctx: CanvasRenderingContext2D, c: Ctx, o: OrderLine, W: number) {
+  private order(ctx: CanvasRenderingContext2D, c: Ctx, o: OrderLine, W: number, labelRight: number) {
     const y = c.series.priceToCoordinate(o.price)
     if (y == null) return
     ctx.strokeStyle = o.color
@@ -247,7 +257,35 @@ class Renderer implements IPrimitivePaneRenderer {
     ctx.lineTo(W, Math.round(y) + 0.5)
     ctx.stroke()
     ctx.setLineDash([])
-    label(ctx, o.label, W - 8, y, o.color, "#0c0b0b", "right")
+    label(ctx, o.label, labelRight, y, o.color, "#0c0b0b", "right")
+  }
+
+  private quick(ctx: CanvasRenderingContext2D, c: Ctx, price: number, W: number, hover: string | null) {
+    const y = c.series.priceToCoordinate(price)
+    if (y == null) return
+    const q = quickBoxes(y, W)
+    for (const side of ["buy", "sell"] as const) {
+      const b = q[side]
+      const col = side === "buy" ? UP : DOWN
+      const on = hover === `quick:${side}`
+      ctx.fillStyle = on ? col : alpha(col, 0.22)
+      ctx.strokeStyle = col
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.roundRect(b.x + 0.5, b.y + 0.5, b.s - 1, b.s - 1, 4)
+      ctx.fill()
+      ctx.stroke()
+      // arrow: up for long, down for short
+      const cx = b.x + b.s / 2
+      const top = b.y + 5
+      const bot = b.y + b.s - 5
+      ctx.fillStyle = on ? "#0c0b0b" : col
+      ctx.beginPath()
+      if (side === "buy") { ctx.moveTo(cx, top); ctx.lineTo(cx + 5, bot); ctx.lineTo(cx - 5, bot) }
+      else { ctx.moveTo(cx, bot); ctx.lineTo(cx + 5, top); ctx.lineTo(cx - 5, top) }
+      ctx.closePath()
+      ctx.fill()
+    }
   }
 
   private handles(ctx: CanvasRenderingContext2D, pts: (XY | null)[], color: string) {
@@ -434,7 +472,7 @@ class BackgroundView implements IPrimitivePaneView {
 
 export class DrawingPrimitive implements ISeriesPrimitive<Time> {
   ctx: Ctx | null = null
-  state: RenderState = { drawings: [], draft: null, selected: null, hover: null, orders: [], overlays: [], sessions: [], zones: [], hidden: false, cursorTime: null }
+  state: RenderState = { drawings: [], draft: null, selected: null, hover: null, orders: [], overlays: [], sessions: [], zones: [], hidden: false, cursorTime: null, quick: null }
   private views: IPrimitivePaneView[]
   private requestUpdate: (() => void) | null = null
 
@@ -469,10 +507,24 @@ export class DrawingPrimitive implements ISeriesPrimitive<Time> {
 
 // ---------- hit testing ----------
 
-export type Hit = { kind: "handle"; id: string; index: number } | { kind: "body"; id: string } | { kind: "order"; id: string; line: OrderLine["kind"] }
+export type Hit =
+  | { kind: "handle"; id: string; index: number }
+  | { kind: "body"; id: string }
+  | { kind: "order"; id: string; line: OrderLine["kind"] }
+  | { kind: "quick"; id: string; side: "buy" | "sell" }
 
 export function hitTest(c: Ctx, st: RenderState, p: XY, W: number, H: number): Hit | null {
   const TOL = 6
+  if (st.quick != null) {
+    const y = c.series.priceToCoordinate(st.quick)
+    if (y != null) {
+      const q = quickBoxes(y, W)
+      for (const side of ["buy", "sell"] as const) {
+        const b = q[side]
+        if (p.x >= b.x && p.x <= b.x + b.s && p.y >= b.y && p.y <= b.y + b.s) return { kind: "quick", id: `quick:${side}`, side }
+      }
+    }
+  }
   for (const o of st.orders) {
     if (!o.draggable) continue
     const y = c.series.priceToCoordinate(o.price)

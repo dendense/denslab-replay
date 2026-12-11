@@ -65,6 +65,7 @@ export function ChartPane(p: Props) {
       onToolDone: () => props.current.onToolDone(),
       onNeedOlder: () => props.current.events?.onNeedOlder?.(),
       onOrderDrag: (...a) => props.current.events?.onOrderDrag?.(...a),
+      onQuickTrade: (side) => props.current.events?.onQuickTrade?.(side),
       onPickTime: (t) => props.current.events?.onPickTime?.(t),
       onRangeChange: (r) => props.current.events?.onRangeChange?.(r),
     })

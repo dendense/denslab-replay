@@ -11,7 +11,7 @@ import { DataDialog } from "@/components/DataDialog"
 import { StatsDialog } from "@/components/StatsDialog"
 import { SettingsDialog, DEFAULT_SETTINGS, FVG_TFS, mergeSettings, type Settings, type FvgTf } from "@/components/SettingsDialog"
 import { EMA_COLORS } from "@/components/IndicatorMenu"
-import { emaSeries, fvgs, macd, rsi } from "@/lib/indicators"
+import { atrAt, emaSeries, fvgs, macd, rsi } from "@/lib/indicators"
 import { ReplayStartDialog } from "@/components/ReplayStartDialog"
 import { Feed } from "@/replay/feed"
 import { detectSmt } from "@/replay/smt"
@@ -50,7 +50,16 @@ export default function App() {
 
   const [account, setAccountState] = useState(() => broker.newAccount(DEFAULT_SETTINGS.balance))
   const accRef = useRef(account)
-  const setAccount = (a: broker.AccountState) => { accRef.current = a; setAccountState(a) }
+  // Account history over replay time, so stepping back restores balance, positions and orders as
+  // they were at that moment. Each entry is the state from time `t` on.
+  const accHist = useRef<{ t: number; acc: broker.AccountState }[]>([])
+  const setAccount = (a: broker.AccountState, at = cursorRef.current) => {
+    accRef.current = a
+    setAccountState(a)
+    const h = accHist.current
+    if (h[h.length - 1]?.acc !== a) h.push({ t: at, acc: a })
+    if (h.length > 20000) h.splice(1, h.length - 20000)
+  }
   const [session, setSession] = useState<{ id: string; name: string } | null>(null)
   const [, setTick] = useState(0) // re-render after steps so the panel sees the new price
 
@@ -162,6 +171,7 @@ export default function App() {
     const now = f.mode === "replay" ? f.cursor : Date.now() / 1000
     mainPane.current?.ctrl.updateCountdown(now)
     pairPane.current?.ctrl.updateCountdown(now)
+    mainPane.current?.ctrl.setQuick(f.mode === "replay")
   }, [])
   useEffect(() => {
     updateCountdowns()
@@ -298,6 +308,7 @@ export default function App() {
     setCursor(t)
     setStartCursor(t)
     setPlaying(false)
+    accHist.current = []
     setAccount(acc ?? broker.newAccount(settings.balance))
     if (!acc) setSession(null)
     setMode("replay")
@@ -328,9 +339,10 @@ export default function App() {
         const rp = await pf.advanceTo(f.cursor)
         pairPane.current?.ctrl.upsertBars(rp.changed)
       }
-      let acc = accRef.current
-      for (const b of r.consumed) acc = broker.processBar(acc, b, b.time + f.baseSec, spec).acc
-      if (acc !== accRef.current) setAccount(acc)
+      for (const b of r.consumed) {
+        const acc = broker.processBar(accRef.current, b, b.time + f.baseSec, spec).acc
+        if (acc !== accRef.current) setAccount(acc, b.time + f.baseSec)
+      }
       cursorRef.current = f.cursor
       setCursor(f.cursor)
       if (r.newBar) redrawOverlays()
@@ -342,6 +354,23 @@ export default function App() {
       busy.current = false
     }
   }, [spec, redrawOverlays, redrawIndicators, updateCountdowns])
+
+  /** Back to the open of the newest candle, so it disappears. Never before the replay start. */
+  const stepBack = useCallback(() => {
+    const f = feed.current
+    const h = accHist.current
+    if (!f || f.mode !== "replay" || busy.current || !h.length) return
+    const t = Math.max(floorTf(f.cursor - 1, f.tf), h[0].t)
+    if (t >= f.cursor) return
+    setPlaying(false)
+    while (h.length > 1 && h[h.length - 1].t > t) h.pop()
+    accRef.current = h[h.length - 1].acc
+    setAccountState(accRef.current)
+    cursorRef.current = t
+    setCursor(t)
+    setAtEnd(false)
+    setLoadToken((n) => n + 1) // reload both feeds at the new cursor
+  }, [])
 
   const stepRef = useRef(applyStep)
   stepRef.current = applyStep
@@ -392,10 +421,30 @@ export default function App() {
     for (const p of a.positions) if (p.status === "open" || p.status === "pending") a = broker.closePosition(a, p.id, priceBar, cursorRef.current, spec)
     setAccount(a)
   }
-  const onOrderDrag = (id: string, line: OrderLine["kind"], price: number) => {
+  const onOrderDrag = (id: string, line: OrderLine["kind"], raw: number) => {
+    const price = info ? Number(raw.toFixed(info.digits)) : raw
     const patch = line === "sl" ? { sl: price } : line === "tp" ? { tp: price } : { entry: price }
     setAccount(broker.modify(accRef.current, id, patch, spec ?? undefined))
   }
+  /**
+   * Market order from the buttons on the last-price line. The stop starts 1.5 × ATR(14) away and the
+   * target at 2R, sized to the risk % in Settings; drag the SL and TP lines to move them.
+   */
+  const quickTrade = (side: broker.Side) => {
+    const pb = feed.current?.priceBar
+    const bars = mainPane.current?.ctrl.bars ?? []
+    if (mode !== "replay" || !pb || !spec || !info || !bars.length) return
+    const px = side === "buy" ? pb.close + broker.spreadOf(spec, pb) : pb.close // fill: ask for longs
+    const atr = atrAt(bars, bars.length - 1)
+    const dist = atr > 0 ? atr * 1.5 : px * 0.002
+    const dir = side === "buy" ? 1 : -1
+    const round = (x: number) => Number(x.toFixed(info.digits))
+    const sl = round(px - dir * dist)
+    const tp = round(px + dir * dist * 2)
+    const lots = broker.lotsForRisk((accRef.current.balance * settings.riskPct) / 100, px, sl, spec)
+    place({ side, type: "market", lots, sl, tp, note: "chart" })
+  }
+
   const useDrawing = (d: Drawing) => {
     if (mode !== "replay" || !priceBar || !spec) {
       window.alert("Start a replay first. Orders are simulated in replay mode.")
@@ -446,6 +495,7 @@ export default function App() {
       if (mode === "replay") {
         if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); return }
         if (e.key === "ArrowRight") { e.preventDefault(); applyStep(e.shiftKey ? "bar" : "base"); return }
+        if (e.key === "ArrowLeft") { e.preventDefault(); stepBack(); return }
       }
       if (e.key === "Escape") setTool("cursor")
       const k = TOOL_KEYS[e.key.toLowerCase()]
@@ -454,7 +504,7 @@ export default function App() {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [mode, applyStep, activePane, dlg])
+  }, [mode, applyStep, stepBack, activePane, dlg])
 
   const syncRange = useRef(false)
   const onMainRange = (r: { from: number; to: number } | null) => {
@@ -539,6 +589,7 @@ export default function App() {
               events={{
                 onNeedOlder: () => loadOlder("main"),
                 onOrderDrag: (id, line, price) => onOrderDrag(id, line, price),
+                onQuickTrade: (side) => quickTrade(side),
                 onPickTime: (t) => startReplay(t),
                 onRangeChange: onMainRange,
                 onCrosshair: (_b, t) => pairPane.current?.ctrl.setCrosshairTime(t),
@@ -556,6 +607,8 @@ export default function App() {
                 atEnd={atEnd}
                 base={base}
                 onStep={(k) => applyStep(k)}
+                onBack={stepBack}
+                canBack={cursor > (accHist.current[0]?.t ?? cursor)}
                 onJump={jumpTo}
                 onSave={saveSession}
                 sessionName={session?.name}

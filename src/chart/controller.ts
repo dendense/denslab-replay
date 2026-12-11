@@ -58,6 +58,8 @@ export interface ControllerEvents {
   onSelect?: (d: Drawing | null) => void
   onToolDone?: () => void
   onOrderDrag?: (id: string, line: OrderLine["kind"], price: number, done: boolean) => void
+  /** A click on the long/short button of the last-price line. */
+  onQuickTrade?: (side: "buy" | "sell") => void
   onPickTime?: (time: number) => void
   onRangeChange?: (r: { from: number; to: number } | null) => void
 }
@@ -327,6 +329,12 @@ export class ChartController {
   setHidden(h: boolean) {
     this.prim.update({ hidden: h, selected: null })
   }
+  /** Show the long/short buttons on the last-price line (replay trading). */
+  setQuick(on: boolean) {
+    const q = on && this.bars.length ? this.bars[this.bars.length - 1].close : null
+    if (q !== this.prim.state.quick) this.prim.update({ quick: q })
+  }
+
   setCursorTime(t: number | null) {
     this.prim.update({ cursorTime: t })
   }
@@ -415,6 +423,17 @@ export class ChartController {
       return
     }
 
+    if (this.prim.state.quick != null && this.prim.ctx) {
+      const { W, H } = this.paneSize()
+      const hit = hitTest(this.prim.ctx, this.prim.state, p, W, H)
+      if (hit?.kind === "quick") {
+        e.stopPropagation()
+        e.preventDefault()
+        this.ev.onQuickTrade?.(hit.side)
+        return
+      }
+    }
+
     if (this.tool !== "cursor") {
       e.stopPropagation()
       e.preventDefault()
@@ -454,6 +473,7 @@ export class ChartController {
     e.stopPropagation()
     e.preventDefault()
     this.blockChart(true)
+    if (hit.kind === "quick") return
     if (hit.kind !== "order") this.select(hit.id)
     const orig = hit.kind === "order" ? null : this.drawings.find((d) => d.id === hit.id) ?? null
     this.drag = { hit, start: pt, orig, moved: false }

@@ -45,7 +45,7 @@ export interface SymbolSpec {
 export const newAccount = (balance = 10000): AccountState => ({ startBalance: balance, balance, positions: [], nextId: 1 })
 
 const point = (spec: SymbolSpec) => 10 ** -spec.digits
-const spreadOf = (spec: SymbolSpec, bar: Bar) => (spec.spreadPoints ?? bar.spread) * point(spec)
+export const spreadOf = (spec: SymbolSpec, bar: Bar) => (spec.spreadPoints ?? bar.spread) * point(spec)
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d
 
 export function pnlOf(p: Pick<Position, "side" | "entry" | "lots">, exit: number, spec: SymbolSpec) {

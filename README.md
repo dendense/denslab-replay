@@ -23,7 +23,8 @@ denslab·replay pulls the bars from the MetaTrader 5 terminal you already use, t
 
 - **Live chart and replay on the same canvas.** The chart follows MT5 live. Press Replay, pick a date (or click a bar), and the future disappears.
 - **Candles that form like live.** In replay, the candle on screen is built from the lowest timeframe you have synced. An H1 candle grows minute by minute when M1 data exists, so you see wicks form in order.
-- **Play, step and jump.** Play at 1× to 32×, step one bar (→), close the current candle (Shift+→), or jump to a date. Change timeframe mid-replay without losing your place.
+- **Play, step and jump.** Play at 1× to 32×, step one bar (→), close the current candle (Shift+→), step back one candle (←), or jump to a date. Stepping back restores the account as it was then: trades opened later are undone. Change timeframe mid-replay without losing your place.
+- **Trade from the price line.** In replay, the last-price line has ▲ (long) and ▼ (short) buttons. A click opens a market order with the stop 1.5 × ATR(14) away and the target at 2R, sized to the risk % in Settings. Drag the SL and TP lines to move them.
 - **SMT divergence.** XAUUSD is paired with XAGUSD, NAS100 with the S&P 500. The correlated chart sits below with synced time, crosshair and zoom, and SMT swings are marked on both. In replay the detection only uses bars you have already seen.
 - **Candle close countdown** under the last price on every timeframe, on both charts. Live it follows the clock; in replay it follows the replay cursor.
 - **Indicators, off by default.** EMA 50/100/200, MACD (12, 26, 9), RSI (14) and fair value gaps from the 15m, 30m, 1h and 4h charts, switched on from the Indicators menu in the top bar.
@@ -129,6 +130,7 @@ Jumping forward walks every bar in between, so pending orders and stops still fi
 | Space | Play / pause (replay) |
 | → | One base bar forward |
 | Shift+→ | Close the current candle |
+| ← | Back one candle (account restored to that moment) |
 | Shift+R | Start replay |
 | T, H, V, R, F, L, S, M | Trend line, horizontal line, vertical line, rectangle, Fib, long, short, measure |
 | Esc | Cursor tool, cancel drawing |

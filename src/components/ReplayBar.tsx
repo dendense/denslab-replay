@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Play, Pause, StepForward, SkipForward, Save, CalendarClock } from "lucide-react"
+import { Play, Pause, StepForward, SkipForward, SkipBack, Save, CalendarClock } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -36,6 +36,8 @@ export function ReplayBar(p: {
   atEnd: boolean
   base: string
   onStep: (k: "base" | "bar") => void
+  onBack: () => void
+  canBack: boolean
   onJump: (t: number) => void
   onSave: () => void
   sessionName?: string
@@ -47,6 +49,9 @@ export function ReplayBar(p: {
     <div style={{ bottom: 40 + (p.lift ?? 0) }} className="absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-border bg-popover/95 p-1.5 shadow-raised backdrop-blur">
       <Btn label={p.playing ? "Pause (Space)" : "Play (Space)"} onClick={() => p.setPlaying(!p.playing)} disabled={p.atEnd} active={p.playing}>
         {p.playing ? <Pause className="size-4" /> : <Play className="size-4" />}
+      </Btn>
+      <Btn label="Back one candle (←)" onClick={p.onBack} disabled={!p.canBack || p.playing}>
+        <SkipBack className="size-4" />
       </Btn>
       <Btn label={`Step one ${p.base} bar (→)`} onClick={() => p.onStep("base")} disabled={p.atEnd || p.playing}>
         <StepForward className="size-4" />
