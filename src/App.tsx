@@ -270,6 +270,7 @@ export default function App() {
         const pf = pairFeed.current
         if (pf?.bars.length) {
           const rp = await pf.pollLive()
+          if (stop) return
           if (rp.bars.length) pairPane.current?.ctrl.upsertBars(rp.bars)
         }
         if (r.bars.length) { redrawOverlays(); redrawIndicators() }

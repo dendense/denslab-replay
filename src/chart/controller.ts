@@ -175,7 +175,9 @@ export class ChartController {
   /** Replace all data. keepView keeps the visible time range when possible. */
   setBars(bars: Bar[], stepSec: number, keepView = false) {
     const range = keepView ? this.visibleTimeRange() : null
-    this.bars = bars
+    // Copy: the feed keeps pushing into its own array, and upsertBars must see those bars as new
+    // so the time index grows with them.
+    this.bars = bars.slice()
     this.stepSec = stepSec
     this.index.set(bars.map((b) => b.time), stepSec)
     this.candles.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })))
