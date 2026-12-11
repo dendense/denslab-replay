@@ -81,6 +81,24 @@ Open <http://localhost:5179>.
 
 denslab·replay calls a short list of read-only MT5 tools: `get_time_information`, `terminal_get_info`, `get_marketwatch_symbols`, `get_chart_history`, and the `trade_order_calc_profit` calculator during setup. It never calls an order tool.
 
+## Keep it running (macOS)
+
+`npm run dev` stops when you close the terminal. To keep the app up all the time, install it as a launchd agent. It starts at login and launchd restarts it within about 10 seconds if it stops or crashes.
+
+```bash
+npm run service install       # builds the app, then starts it on http://localhost:5177
+npm run service status        # running?, pid, restarts, MT5 connection
+npm run service restart
+npm run service logs          # last 40 lines of ~/Library/Logs/denslab-replay.log
+npm run service uninstall
+```
+
+Use another port with `npm run service install -- --port 5200`. The service uses its own port, so `npm run dev` (5178/5179) can run next to it against the same database. After `git pull`, run `npm run service install` again to rebuild and reload. If you switch Node versions (nvm, fnm), reinstall too: the agent stores the path of the Node binary it was installed with.
+
+If the service log shows `EPERM` or "Operation not permitted", macOS is blocking Node from reading the project folder. Move the project out of Documents/Desktop, or give Node access in System Settings → Privacy & Security → Files and Folders.
+
+On Linux or Windows, run `npm run build && npm start` under systemd, pm2 or Task Scheduler.
+
 ## Using it
 
 ### Getting data
@@ -166,6 +184,7 @@ MetaTrader 5 ── MCP (read-only) ──▶ server/  ── SQLite (data/repla
 | `src/components/ui/` | Dens-UI components |
 | `scripts/setup.mjs` | Install wizard |
 | `scripts/doctor.mjs` | Health check: `npm run doctor` |
+| `scripts/service.mjs` | macOS launchd agent: `npm run service install` |
 
 ### Configuration
 
@@ -259,6 +278,10 @@ npm run dev
 ```
 
 Buka <http://localhost:5178>.
+
+**Jalan terus di background (macOS)**
+
+`npm run service install` membangun aplikasi lalu memasangnya sebagai LaunchAgent di http://localhost:5177. Aplikasi otomatis jalan saat login dan di-restart oleh launchd kalau berhenti. Cek dengan `npm run service status`; hapus dengan `npm run service uninstall`. Setelah `git pull`, jalankan `npm run service install` lagi.
 
 **Cara pakai**
 

@@ -18,7 +18,8 @@
     "sync": "node server/sync.mjs",
     "doctor": "node scripts/doctor.mjs",
     "typecheck": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "service": "node scripts/service.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",
