@@ -75,11 +75,11 @@ export function TopBar(p: {
 
       <div className="ml-auto flex items-center gap-2">
         {p.mode === "live" ? (
-          <Button size="sm" variant="highlight" onClick={p.onReplay}>
+          <Button size="sm" variant="highlight" onClick={p.onReplay} aria-label="Replay">
             <History /> <span className="hidden md:inline">Replay</span>
           </Button>
         ) : (
-          <Button size="sm" variant="secondary" onClick={p.onExitReplay}>
+          <Button size="sm" variant="secondary" onClick={p.onExitReplay} aria-label="Back to live">
             <Radio /> <span className="hidden md:inline">Back to live</span>
           </Button>
         )}

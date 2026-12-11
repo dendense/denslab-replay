@@ -32,6 +32,14 @@ if (process.platform !== "darwin") {
 const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 const launchctl = (...a) => spawnSync("launchctl", a, { encoding: "utf8" })
 const loaded = () => launchctl("print", TARGET).status === 0
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** Stop the agent and wait until launchd has really let go of it (bootout returns early). */
+async function unload() {
+  if (!loaded()) return
+  launchctl("bootout", TARGET)
+  for (let i = 0; i < 20 && loaded(); i++) await sleep(250)
+}
 
 function currentPort() {
   if (!fs.existsSync(PLIST)) return null
@@ -100,12 +108,18 @@ async function install() {
     console.error("dist/ is missing. Run without --no-build.")
     process.exit(1)
   }
-  if (loaded()) launchctl("bootout", TARGET)
+  await unload()
   fs.mkdirSync(path.dirname(PLIST), { recursive: true })
   fs.mkdirSync(path.dirname(LOG), { recursive: true })
   fs.writeFileSync(PLIST, plist(port))
   launchctl("enable", TARGET)
-  const r = launchctl("bootstrap", DOMAIN, PLIST)
+  // bootstrap can still fail for a moment after a bootout ("Input/output error"), so retry.
+  let r
+  for (let i = 0; i < 5; i++) {
+    r = launchctl("bootstrap", DOMAIN, PLIST)
+    if (r.status === 0) break
+    await sleep(1000)
+  }
   if (r.status !== 0) {
     console.error(`launchctl bootstrap failed: ${(r.stderr || r.stdout).trim()}`)
     process.exit(1)
@@ -121,8 +135,8 @@ async function install() {
   console.log(`  Logs: ${LOG}`)
 }
 
-function uninstall() {
-  if (loaded()) launchctl("bootout", TARGET)
+async function uninstall() {
+  await unload()
   if (fs.existsSync(PLIST)) fs.unlinkSync(PLIST)
   console.log(`✓ Removed ${LABEL}. Logs are kept at ${LOG}.`)
 }

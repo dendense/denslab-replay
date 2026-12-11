@@ -194,7 +194,7 @@ MetaTrader 5 ── MCP (read-only) ──▶ server/  ── SQLite (data/repla
 {
   "mt5": { "url": "http://127.0.0.1:22346/mcp" },
   "range": { "from": "2020-01-01", "to": "2026-12-31" },
-  "timeframes": ["M1", "M5", "M15", "M30", "H1", "H4", "D1"],
+  "timeframes": ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1"],
   "symbols": {
     "XAUUSD": { "broker": "XAUUSDm", "label": "Gold", "digits": 3, "contractSize": 100, "pair": "XAGUSD", "role": "primary" }
   }

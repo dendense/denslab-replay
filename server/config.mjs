@@ -10,7 +10,7 @@ const EXAMPLE_FILE = path.join(ROOT, "config.example.json")
 const ENV_FILE = path.join(ROOT, ".env")
 const ENV_KEYS = ["MT5_MCP_TOKEN", "API_PORT", "WEB_PORT"]
 
-export const TF_SEC = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 }
+export const TF_SEC = { M1: 60, M3: 180, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 }
 
 export function readEnvFile() {
   const out = {}

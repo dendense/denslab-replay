@@ -131,7 +131,7 @@ export function SettingsDialog(p: { open: boolean; onOpenChange: (o: boolean) =>
           <Select value={s.maxBase} onValueChange={(v) => set({ maxBase: v as Tf })}>
             <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {(["M1", "M5", "M15"] as Tf[]).map((t) => <SelectItem key={t} value={t}>{t} when available</SelectItem>)}
+              {(["M1", "M3", "M5", "M15"] as Tf[]).map((t) => <SelectItem key={t} value={t}>{t} when available</SelectItem>)}
             </SelectContent>
           </Select>
 

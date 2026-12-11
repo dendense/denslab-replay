@@ -6,7 +6,7 @@
     "from": "2020-01-01",
     "to": "2026-12-31"
   },
-  "timeframes": ["M1", "M5", "M15", "M30", "H1", "H4", "D1"],
+  "timeframes": ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1"],
   "symbols": {
     "XAUUSD": { "broker": "XAUUSDm", "label": "Gold", "digits": 3, "contractSize": 100, "pair": "XAGUSD", "role": "primary" },
     "NAS100": { "broker": "USTECm", "label": "Nasdaq 100", "digits": 2, "contractSize": 1, "pair": "SPX500", "role": "primary" },

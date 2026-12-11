@@ -164,7 +164,7 @@ async function main() {
   const from = await ask("From date", existing?.range?.from ?? "2020-01-01")
   const to = await ask("To date", existing?.range?.to ?? "2026-12-31")
   console.log(c.dim("  M1 makes replay candles grow minute by minute but is ~2.5M bars per symbol for 7 years."))
-  const tfAll = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"]
+  const tfAll = ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1"]
   const tfIn = await ask("Timeframes", (existing?.timeframes ?? tfAll).join(","))
   const timeframes = tfIn.split(/[,\s]+/).map((s) => s.toUpperCase()).filter((t) => tfAll.includes(t))
   const cfg = { mt5: { url }, range: { from, to }, timeframes: timeframes.length ? timeframes : tfAll, symbols }
