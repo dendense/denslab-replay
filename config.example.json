@@ -1,0 +1,16 @@
+{
+  "mt5": {
+    "url": "http://127.0.0.1:22346/mcp"
+  },
+  "range": {
+    "from": "2020-01-01",
+    "to": "2026-12-31"
+  },
+  "timeframes": ["M1", "M5", "M15", "M30", "H1", "H4", "D1"],
+  "symbols": {
+    "XAUUSD": { "broker": "XAUUSDm", "label": "Gold", "digits": 3, "contractSize": 100, "pair": "XAGUSD", "role": "primary" },
+    "NAS100": { "broker": "USTECm", "label": "Nasdaq 100", "digits": 2, "contractSize": 1, "pair": "SPX500", "role": "primary" },
+    "XAGUSD": { "broker": "XAGUSDm", "label": "Silver", "digits": 4, "contractSize": 5000, "pair": "XAUUSD", "role": "smt" },
+    "SPX500": { "broker": "US500m", "label": "S&P 500", "digits": 2, "contractSize": 1, "pair": "NAS100", "role": "smt" }
+  }
+}

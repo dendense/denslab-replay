@@ -1,0 +1,41 @@
+@import "tailwindcss";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/jetbrains-mono";
+@import "./styles/dens-ui.css";
+
+/* Chart canvas tones, taken from the OpenMarket chart and tinted to the Dens-UI night palette. */
+:root {
+  --chart-canvas: #121514;
+  --chart-chrome: #161918;
+  --chart-line: #262c2b;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-btn {
+  @apply flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground;
+}
+.rail-btn[data-active="true"] {
+  @apply bg-soft text-soft-foreground;
+}
+
+.chip {
+  @apply h-7 rounded-md px-2 text-[12px] font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground;
+}
+.chip[data-active="true"] {
+  @apply bg-secondary text-foreground;
+}
+
+input[type="number"]::-webkit-inner-spin-button {
+  opacity: 0.4;
+}

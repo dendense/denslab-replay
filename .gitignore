@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+config.json
+data/*
+!data/.gitkeep
+*.log
+.DS_Store
+*.tsbuildinfo

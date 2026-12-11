@@ -1,0 +1,629 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { api, TF_SEC, TF_ORDER, type AppConfig, type Bar, type Coverage, type Health, type Tf, type SavedSession } from "@/lib/api"
+import { floorTf, sessionOf } from "@/lib/time"
+import { ChartPane, type PaneApi } from "@/components/ChartPane"
+import { ToolRail, TOOL_KEYS } from "@/components/ToolRail"
+import { TopBar } from "@/components/TopBar"
+import { StatusBar } from "@/components/StatusBar"
+import { ReplayBar } from "@/components/ReplayBar"
+import { TradePanel } from "@/components/TradePanel"
+import { DataDialog } from "@/components/DataDialog"
+import { StatsDialog } from "@/components/StatsDialog"
+import { SettingsDialog, DEFAULT_SETTINGS, FVG_TFS, mergeSettings, type Settings, type FvgTf } from "@/components/SettingsDialog"
+import { EMA_COLORS } from "@/components/IndicatorMenu"
+import { emaSeries, fvgs, macd, rsi } from "@/lib/indicators"
+import { ReplayStartDialog } from "@/components/ReplayStartDialog"
+import { Feed } from "@/replay/feed"
+import { detectSmt } from "@/replay/smt"
+import * as broker from "@/replay/broker"
+import type { Drawing, OrderLine, Overlay, SessionBox, ToolId, Zone } from "@/chart/drawings"
+import { UP, DOWN } from "@/chart/drawings"
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export default function App() {
+  const [cfg, setCfg] = useState<AppConfig | null>(null)
+  const [coverage, setCoverage] = useState<Coverage[]>([])
+  const [health, setHealth] = useState<Health | null>(null)
+  const [settings, setSettingsState] = useState<Settings>(DEFAULT_SETTINGS)
+  const [error, setError] = useState<string | null>(null)
+
+  const [symbol, setSymbol] = useState("XAUUSD")
+  const [tf, setTf] = useState<Tf>("M15")
+  const [smt, setSmt] = useState(true)
+
+  const [tool, setTool] = useState<ToolId>("cursor")
+  const [magnet, setMagnet] = useState(false)
+  const [locked, setLocked] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const [activePane, setActivePane] = useState<"main" | "pair">("main")
+
+  const [mode, setMode] = useState<"live" | "replay">("live")
+  const [cursor, setCursor] = useState(0)
+  const [startCursor, setStartCursor] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(4)
+  const [loadToken, setLoadToken] = useState(0)
+  const [liveOk, setLiveOk] = useState(false)
+  const [base, setBase] = useState<Tf>("M15")
+  const [atEnd, setAtEnd] = useState(false)
+
+  const [account, setAccountState] = useState(() => broker.newAccount(DEFAULT_SETTINGS.balance))
+  const accRef = useRef(account)
+  const setAccount = (a: broker.AccountState) => { accRef.current = a; setAccountState(a) }
+  const [session, setSession] = useState<{ id: string; name: string } | null>(null)
+  const [, setTick] = useState(0) // re-render after steps so the panel sees the new price
+
+  const [dlg, setDlg] = useState<null | "data" | "stats" | "settings" | "replay">(null)
+
+  const mainPane = useRef<PaneApi | null>(null)
+  const pairPane = useRef<PaneApi | null>(null)
+  const feed = useRef<Feed | null>(null)
+  const pairFeed = useRef<Feed | null>(null)
+  const cursorRef = useRef(0)
+  const playingRef = useRef(false)
+  const busy = useRef(false)
+  const [paneGen, setPaneGen] = useState(0)
+  if (import.meta.env.DEV) Object.assign(window, { __replay: { mainPane, pairPane, feed, pairFeed } })
+
+  const info = cfg?.symbols[symbol]
+  const pair = info?.pair && cfg?.symbols[info.pair] ? info.pair : null
+  const pairInfo = pair ? cfg!.symbols[pair] : null
+  const fixedSpread = settings.spreadMode === "fixed" ? settings.fixedSpread[symbol] ?? null : null
+  const spec = useMemo<broker.SymbolSpec | null>(
+    () => (info ? { digits: info.digits, contractSize: info.contractSize, spreadPoints: fixedSpread } : null),
+    [info, fixedSpread],
+  )
+
+  const setSettings = (s: Settings) => {
+    setSettingsState(s)
+    api.kvSet("settings", s).catch(() => {})
+  }
+
+  // ---------- boot ----------
+  useEffect(() => {
+    Promise.all([api.config(), api.coverage(), api.kvGet<Settings>("settings")])
+      .then(([c, cov, s]) => {
+        setCfg(c)
+        setCoverage(cov)
+        if (s) setSettingsState(mergeSettings(s))
+        if (!c.timeframes.includes("M15")) setTf(c.timeframes[0])
+      })
+      .catch((e) => setError(`API not reachable: ${e.message}`))
+    const ping = () => api.health().then(setHealth).catch(() => setHealth(null))
+    ping()
+    const id = setInterval(ping, 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  const refreshCoverage = useCallback(() => api.coverage().then(setCoverage).catch(() => {}), [])
+
+  // ---------- overlays: SMT + sessions + order lines ----------
+  const redrawOverlays = useCallback(() => {
+    const m = mainPane.current?.ctrl
+    const f = feed.current
+    if (!m || !f) return
+    // session shading (intraday only)
+    if (settings.sessions && TF_SEC[f.tf] <= 3600 && m.bars.length) {
+      const boxes: SessionBox[] = []
+      const from = floorTf(m.bars[0].time, "D1")
+      const to = m.bars[m.bars.length - 1].time
+      for (let d = from; d <= to; d += 86400) {
+        const dow = new Date(d * 1000).getUTCDay()
+        if (dow === 0 || dow === 6) continue
+        boxes.push({ from: d, to: d + 7 * 3600, color: "rgba(235,227,165,0.035)", label: "Asia" })
+        boxes.push({ from: d + 7 * 3600, to: d + 12 * 3600, color: "rgba(25,163,164,0.05)", label: "London" })
+        boxes.push({ from: d + 12 * 3600, to: d + 21 * 3600, color: "rgba(69,110,209,0.055)", label: "New York" })
+      }
+      m.setSessions(boxes)
+    } else m.setSessions([])
+
+    const p = pairPane.current?.ctrl
+    const pf = pairFeed.current
+    if (!smt || !p || !pf || !pf.bars.length) {
+      m.setOverlays([])
+      return
+    }
+    const cut = (bars: typeof f.bars) => (f.mode === "replay" ? bars.slice(0, -1) : bars).slice(-800)
+    const list = detectSmt(cut(f.bars), cut(pf.bars), f.step, settings.smtStrength)
+    const oa: Overlay[] = []
+    const ob: Overlay[] = []
+    for (const s of list.slice(-40)) {
+      const col = s.kind === "bullish" ? UP : DOWN
+      const lbl = s.kind === "bullish" ? "SMT ▲" : "SMT ▼"
+      const side = s.kind === "bullish" ? "below" : "above"
+      oa.push({ a: s.a[0], b: s.a[1], color: col, label: lbl, side })
+      ob.push({ a: s.b[0], b: s.b[1], color: col, label: lbl, side })
+    }
+    m.setOverlays(oa)
+    p.setOverlays(ob)
+  }, [smt, settings.sessions, settings.smtStrength])
+
+  const redrawOrders = useCallback((acc: broker.AccountState) => {
+    const m = mainPane.current?.ctrl
+    if (!m || !info) return
+    const lines: OrderLine[] = []
+    for (const p of acc.positions) {
+      if (p.status !== "open" && p.status !== "pending") continue
+      const tag = `#${p.id} ${p.side === "buy" ? "Buy" : "Sell"} ${p.lots}`
+      lines.push({ id: p.id, kind: "entry", price: p.entry, color: p.side === "buy" ? "#19a3a4" : "#ff9a1f", label: p.status === "pending" ? `${tag} ${p.type}` : tag, draggable: p.status === "pending", dashed: p.status === "pending" })
+      if (p.sl != null) lines.push({ id: p.id, kind: "sl", price: p.sl, color: DOWN, label: `SL #${p.id}`, draggable: true, dashed: true })
+      if (p.tp != null) lines.push({ id: p.id, kind: "tp", price: p.tp, color: UP, label: `TP #${p.id}`, draggable: true, dashed: true })
+    }
+    m.setOrders(lines)
+  }, [info])
+
+  useEffect(() => { redrawOrders(account) }, [account, redrawOrders, paneGen])
+
+  // ---------- indicators ----------
+  const ind = settings.indicators
+  const indRef = useRef(ind)
+  indRef.current = ind
+  // Higher-timeframe bars for FVG, fetched up to the replay cursor only (no look-ahead).
+  const fvgBars = useRef(new Map<FvgTf, { key: string; bucket: number; bars: Bar[] }>())
+
+  const redrawIndicators = useCallback(() => {
+    const m = mainPane.current?.ctrl
+    const f = feed.current
+    if (!m || !f) return
+    const i = indRef.current
+    const bars = m.bars
+    for (const n of [50, 100, 200] as const) m.setEma(n, EMA_COLORS[n], i[`ema${n}`] ? emaSeries(bars, n) : null)
+    m.setOscillators(i.macd ? macd(bars) : null, i.rsi ? rsi(bars) : null)
+
+    const now = f.mode === "replay" ? f.cursor : Math.floor(Date.now() / 1000)
+    const zones: Zone[] = []
+    for (const tf of FVG_TFS) {
+      if (!i.fvg[tf]) continue
+      const key = `${f.symbol}:${f.mode}`
+      const bucket = floorTf(now, tf)
+      const have = fvgBars.current.get(tf)
+      if (!have || have.key !== key || have.bucket !== bucket) {
+        // Placeholder so a burst of steps sends one request; redraw when it lands.
+        fvgBars.current.set(tf, { key, bucket, bars: have?.key === key ? have.bars : [] })
+        api.barsBefore(f.symbol, tf, f.mode === "replay" ? now : undefined, 300).then((b) => {
+          const cur = fvgBars.current.get(tf)
+          if (cur && cur.key === key && cur.bucket === bucket) { cur.bars = b; redrawRef.current() }
+        }).catch(() => {})
+      }
+      const src = fvgBars.current.get(tf)!.bars
+      for (const z of fvgs(src, TF_SEC[tf], now, bars, 12, i.fvgMinAtr)) {
+        zones.push({ from: z.time, top: z.top, bottom: z.bottom, color: z.dir === "bull" ? "rgba(36,171,126,0.13)" : "rgba(226,73,66,0.13)", label: `FVG ${tf}` })
+      }
+    }
+    m.setZones(zones)
+  }, [])
+  const redrawRef = useRef(redrawIndicators)
+  redrawRef.current = redrawIndicators
+
+  useEffect(() => {
+    mainPane.current?.ctrl.configureOscillators({ macd: ind.macd, rsi: ind.rsi })
+    redrawIndicators()
+  }, [ind, paneGen, redrawIndicators])
+
+  // ---------- data loading ----------
+  useEffect(() => {
+    if (!cfg || !info) return
+    let dead = false
+    const f = new Feed(symbol, tf)
+    const pf = pair && smt ? new Feed(pair, tf) : null
+    feed.current = f
+    pairFeed.current = pf
+    setAtEnd(false)
+    ;(async () => {
+      try {
+        if (mode === "live") {
+          await Promise.all([f.loadLive(), pf?.loadLive()])
+        } else {
+          await Promise.all([
+            f.startReplay(cursorRef.current, coverage, settings.maxBase),
+            pf?.startReplay(cursorRef.current, coverage, settings.maxBase),
+          ])
+          setBase(f.base)
+        }
+        if (dead) return
+        const m = mainPane.current?.ctrl
+        const p = pairPane.current?.ctrl
+        m?.setBars(f.bars, f.step)
+        if (pf) p?.setBars(pf.bars, pf.step)
+        if (mode === "live") { m?.fit(); m?.setCursorTime(null) }
+        else m?.scrollToTime(f.bars.at(-1)?.time ?? cursorRef.current, 25)
+        const r = m?.visibleTimeRange()
+        if (r) p?.setVisibleTimeRange(r)
+        redrawOverlays()
+        redrawIndicators()
+        setError(f.bars.length ? null : `No ${symbol} ${tf} bars in the database yet. Open Data to sync from MT5.`)
+      } catch (e) {
+        if (!dead) setError((e as Error).message)
+      }
+    })()
+    return () => { dead = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg, symbol, tf, smt, mode, loadToken, paneGen])
+
+  // live polling
+  useEffect(() => {
+    if (mode !== "live" || !cfg) return
+    let stop = false
+    const tick = async () => {
+      const f = feed.current
+      if (!f || !f.bars.length) return
+      try {
+        const r = await f.pollLive()
+        if (stop) return
+        setLiveOk(r.live)
+        if (r.bars.length) mainPane.current?.ctrl.upsertBars(r.bars)
+        const pf = pairFeed.current
+        if (pf?.bars.length) {
+          const rp = await pf.pollLive()
+          if (rp.bars.length) pairPane.current?.ctrl.upsertBars(rp.bars)
+        }
+        if (r.bars.length) { redrawOverlays(); redrawIndicators() }
+      } catch { setLiveOk(false) }
+    }
+    const id = setInterval(tick, 2000)
+    return () => { stop = true; clearInterval(id) }
+  }, [mode, cfg, symbol, tf, smt, redrawOverlays, redrawIndicators])
+
+  useEffect(() => { redrawOverlays() }, [redrawOverlays])
+
+  // older bars on scroll
+  const loadOlder = useCallback(async (which: "main" | "pair") => {
+    const f = which === "main" ? feed.current : pairFeed.current
+    const c = which === "main" ? mainPane.current?.ctrl : pairPane.current?.ctrl
+    if (!f || !c) return
+    const older = await f.loadOlder()
+    if (older.length) { c.prependBars(older); redrawOverlays(); if (which === "main") redrawIndicators() }
+  }, [redrawOverlays, redrawIndicators])
+
+  // ---------- replay ----------
+  const startReplay = (at: number, acc?: broker.AccountState) => {
+    const t = Math.max(at, Date.parse(cfg!.range.from + "T00:00:00Z") / 1000)
+    cursorRef.current = t
+    setCursor(t)
+    setStartCursor(t)
+    setPlaying(false)
+    setAccount(acc ?? broker.newAccount(settings.balance))
+    if (!acc) setSession(null)
+    setMode("replay")
+    setLoadToken((n) => n + 1)
+    setDlg(null)
+  }
+
+  const exitReplay = () => {
+    setPlaying(false)
+    setMode("live")
+    mainPane.current?.ctrl.setOrders([])
+  }
+
+  const applyStep = useCallback(async (kind: "base" | "bar" | { to: number }) => {
+    const f = feed.current
+    if (!f || f.mode !== "replay" || busy.current || !spec) return false
+    busy.current = true
+    try {
+      const r = kind === "base" ? await f.stepBase() : kind === "bar" ? await f.stepBar() : await f.advanceTo(kind.to)
+      if (!r || (!r.consumed.length && typeof kind !== "object")) {
+        setAtEnd(true)
+        return false
+      }
+      const m = mainPane.current?.ctrl
+      m?.upsertBars(r.changed)
+      const pf = pairFeed.current
+      if (pf) {
+        const rp = await pf.advanceTo(f.cursor)
+        pairPane.current?.ctrl.upsertBars(rp.changed)
+      }
+      let acc = accRef.current
+      for (const b of r.consumed) acc = broker.processBar(acc, b, b.time + f.baseSec, spec).acc
+      if (acc !== accRef.current) setAccount(acc)
+      cursorRef.current = f.cursor
+      setCursor(f.cursor)
+      if (r.newBar) redrawOverlays()
+      redrawIndicators()
+      setTick((n) => n + 1)
+      return true
+    } finally {
+      busy.current = false
+    }
+  }, [spec, redrawOverlays, redrawIndicators])
+
+  const stepRef = useRef(applyStep)
+  stepRef.current = applyStep
+  const speedRef = useRef(speed)
+  speedRef.current = speed
+  useEffect(() => {
+    playingRef.current = playing
+    if (!playing) return
+    let alive = true
+    ;(async () => {
+      while (alive && playingRef.current) {
+        const t0 = performance.now()
+        const ok = await stepRef.current("base")
+        if (!ok) { setPlaying(false); break }
+        await sleep(Math.max(0, 1000 / speedRef.current - (performance.now() - t0)))
+      }
+    })()
+    return () => { alive = false }
+  }, [playing])
+
+  const jumpTo = async (t: number) => {
+    setPlaying(false)
+    if (t > cursorRef.current) {
+      // forward: walk every bar so pending orders and stops still fill
+      await applyStep({ to: t })
+      redrawOverlays()
+      mainPane.current?.ctrl.scrollToTime(cursorRef.current, 25)
+    } else {
+      const hasTrades = accRef.current.positions.length > 0
+      if (hasTrades && !window.confirm("Going back in time resets this replay's trades. Continue?")) return
+      startReplay(t)
+    }
+  }
+
+  // ---------- trading ----------
+  const priceBar = feed.current?.priceBar ?? null
+  const place = (args: broker.PlaceArgs) => {
+    if (!priceBar || !spec || mode !== "replay") return
+    setAccount(broker.place(accRef.current, args, priceBar, cursorRef.current, spec))
+  }
+  const closePos = (id: string) => {
+    if (!priceBar || !spec) return
+    setAccount(broker.closePosition(accRef.current, id, priceBar, cursorRef.current, spec))
+  }
+  const closeAll = () => {
+    if (!priceBar || !spec) return
+    let a = accRef.current
+    for (const p of a.positions) if (p.status === "open" || p.status === "pending") a = broker.closePosition(a, p.id, priceBar, cursorRef.current, spec)
+    setAccount(a)
+  }
+  const onOrderDrag = (id: string, line: OrderLine["kind"], price: number) => {
+    const patch = line === "sl" ? { sl: price } : line === "tp" ? { tp: price } : { entry: price }
+    setAccount(broker.modify(accRef.current, id, patch, spec ?? undefined))
+  }
+  const useDrawing = (d: Drawing) => {
+    if (mode !== "replay" || !priceBar || !spec) {
+      window.alert("Start a replay first. Orders are simulated in replay mode.")
+      return
+    }
+    const side = d.type === "long" ? "buy" : "sell"
+    const entry = d.pts[0].price
+    const tp = d.pts[1].price
+    const sl = d.pts[2].price
+    const px = priceBar.close
+    const near = Math.abs(entry - px) <= px * 0.0002
+    const type: broker.OrderType = near ? "market" : (side === "buy") === entry < px ? "limit" : "stop"
+    const risk = (accRef.current.balance * settings.riskPct) / 100
+    const lots = broker.lotsForRisk(risk, near ? px : entry, sl, spec)
+    place({ side, type, lots, price: near ? undefined : entry, sl, tp, note: "from tool" })
+  }
+
+  const saveSession = async () => {
+    if (mode !== "replay") return
+    const id = session?.id ?? Math.random().toString(36).slice(2, 10)
+    const name = session?.name ?? (window.prompt("Session name", `${symbol} ${new Date(startCursor * 1000).toISOString().slice(0, 10)}`) || "Session")
+    const s: SavedSession = { id, name, symbol, tf, cursor: cursorRef.current, startCursor, account: accRef.current }
+    await api.saveSession(s)
+    setSession({ id, name })
+  }
+  const loadSession = async (id: string) => {
+    const s = await api.session(id)
+    setSymbol(s.symbol)
+    setTf(s.tf)
+    setSession({ id: s.id, name: s.name })
+    startReplay(s.cursor, s.account)
+    setStartCursor(s.startCursor)
+  }
+
+  // ---------- keyboard ----------
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable || dlg) return
+      const pane = activePane === "pair" ? pairPane.current : mainPane.current
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault()
+        if (e.shiftKey) pane?.redo()
+        else pane?.undo()
+        return
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (mode === "replay") {
+        if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); return }
+        if (e.key === "ArrowRight") { e.preventDefault(); applyStep(e.shiftKey ? "bar" : "base"); return }
+      }
+      if (e.key === "Escape") setTool("cursor")
+      const k = TOOL_KEYS[e.key.toLowerCase()]
+      if (k && !e.shiftKey) setTool(k)
+      if (e.key.toLowerCase() === "r" && e.shiftKey && mode === "live") setDlg("replay")
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [mode, applyStep, activePane, dlg])
+
+  const syncRange = useRef(false)
+  const onMainRange = (r: { from: number; to: number } | null) => {
+    if (!r || syncRange.current) return
+    syncRange.current = true
+    pairPane.current?.ctrl.setVisibleTimeRange(r)
+    syncRange.current = false
+  }
+  const onPairRange = (r: { from: number; to: number } | null) => {
+    if (!r || syncRange.current) return
+    syncRange.current = true
+    mainPane.current?.ctrl.setVisibleTimeRange(r)
+    syncRange.current = false
+  }
+
+  const covFor = useMemo(() => {
+    const c = coverage.filter((x) => x.sym === symbol)
+    if (!c.length) return null
+    return { first: Math.min(...c.map((x) => x.first)), last: Math.max(...c.map((x) => x.last)) }
+  }, [coverage, symbol])
+
+  if (!cfg || !info) {
+    return (
+      <div className="grid h-full place-items-center bg-background text-sm text-muted-foreground">
+        {error ?? "Loading…"}
+      </div>
+    )
+  }
+
+  const tzMin = settings.tzMin
+
+  return (
+    <div className="flex h-full flex-col bg-background text-foreground">
+      <TopBar
+        cfg={cfg}
+        symbol={symbol}
+        setSymbol={(s) => { setPlaying(false); if (mode === "replay" && accRef.current.positions.length && !window.confirm("Switching symbol ends this replay. Continue?")) return; setSymbol(s); if (mode === "replay") startReplay(cursorRef.current) }}
+        tf={tf}
+        setTf={(t) => { setPlaying(false); setTf(t) }}
+        smt={smt}
+        setSmt={setSmt}
+        mode={mode}
+        onReplay={() => { refreshCoverage(); setDlg("replay") }}
+        onExitReplay={exitReplay}
+        onData={() => setDlg("data")}
+        onStats={() => setDlg("stats")}
+        onSettings={() => setDlg("settings")}
+        health={health}
+        indicators={settings.indicators}
+        setIndicators={(v) => setSettings({ ...settings, indicators: v })}
+      />
+      <div className="flex min-h-0 flex-1">
+        <ToolRail
+          tool={tool}
+          setTool={setTool}
+          magnet={magnet}
+          setMagnet={setMagnet}
+          locked={locked}
+          setLocked={setLocked}
+          hidden={hidden}
+          setHidden={setHidden}
+          onClear={() => { if (window.confirm("Remove all drawings on this chart?")) (activePane === "pair" ? pairPane : mainPane).current?.clearDrawings() }}
+        />
+        <main className="relative flex min-w-0 flex-1 flex-col bg-[var(--chart-canvas)]">
+          <div className="relative min-h-0" style={{ flex: smt && pairInfo ? "62 1 0" : "1 1 0" }}>
+            <ChartPane
+              key={`main-${symbol}`}
+              symbol={symbol}
+              info={info}
+              tf={tf}
+              tool={tool}
+              magnet={magnet}
+              locked={locked}
+              hidden={hidden}
+              candles={settings.candles}
+              tzMin={tzMin}
+              active={activePane === "main"}
+              onFocus={() => setActivePane("main")}
+              onReady={(a) => { mainPane.current = a; if (a) setPaneGen((n) => n + 1) }}
+              onToolDone={() => setTool("cursor")}
+              onUseDrawing={useDrawing}
+              events={{
+                onNeedOlder: () => loadOlder("main"),
+                onOrderDrag: (id, line, price) => onOrderDrag(id, line, price),
+                onPickTime: (t) => startReplay(t),
+                onRangeChange: onMainRange,
+                onCrosshair: (_b, t) => pairPane.current?.ctrl.setCrosshairTime(t),
+              }}
+            />
+            {mode === "replay" && (
+              <ReplayBar
+                lift={((ind.macd ? 1 : 0) + (ind.rsi ? 1 : 0)) * 91}
+                playing={playing}
+                setPlaying={setPlaying}
+                speed={speed}
+                setSpeed={setSpeed}
+                cursor={cursor}
+                tzMin={tzMin}
+                atEnd={atEnd}
+                base={base}
+                onStep={(k) => applyStep(k)}
+                onJump={jumpTo}
+                onSave={saveSession}
+                sessionName={session?.name}
+                range={cfg.range}
+              />
+            )}
+          </div>
+          {smt && pairInfo && pair && (
+            <div className="relative min-h-0 border-t-2 border-border" style={{ flex: "38 1 0" }}>
+              <ChartPane
+                key={`pair-${pair}`}
+                symbol={pair}
+                info={pairInfo}
+                tf={tf}
+                tool={tool}
+                magnet={magnet}
+                locked={locked}
+                hidden={hidden}
+                candles={settings.candles}
+                tzMin={tzMin}
+                compact
+                active={activePane === "pair"}
+                onFocus={() => setActivePane("pair")}
+                badge={<span className="rounded bg-soft px-1.5 text-[10px] font-semibold uppercase tracking-wider text-soft-foreground">SMT</span>}
+                onReady={(a) => { pairPane.current = a; if (a) setPaneGen((n) => n + 1) }}
+                onToolDone={() => setTool("cursor")}
+                events={{
+                  onNeedOlder: () => loadOlder("pair"),
+                  onRangeChange: onPairRange,
+                  onCrosshair: (_b, t) => mainPane.current?.ctrl.setCrosshairTime(t),
+                }}
+              />
+            </div>
+          )}
+          {error && (
+            <div className="absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-xl border border-border bg-popover px-4 py-2.5 text-sm shadow-raised">
+              {error}{" "}
+              <button className="ml-2 font-semibold text-primary hover:underline" onClick={() => setDlg("data")}>Open Data</button>
+            </div>
+          )}
+        </main>
+        {mode === "replay" && spec && (
+          <TradePanel
+            symbol={symbol}
+            info={info}
+            spec={spec}
+            account={account}
+            bar={priceBar}
+            riskPct={settings.riskPct}
+            onPlace={place}
+            onClose={closePos}
+            onCloseAll={closeAll}
+            onModify={(id, patch) => setAccount(broker.modify(accRef.current, id, patch, spec))}
+          />
+        )}
+      </div>
+      <StatusBar
+        mode={mode}
+        cursor={cursor}
+        tzMin={tzMin}
+        live={mode === "replay" || liveOk}
+        base={base}
+        info={mode === "replay" ? `Replay from ${new Date(startCursor * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC · ${sessionOf(cursor)}` : covFor ? `Data ${new Date(covFor.first * 1000).toISOString().slice(0, 10)} → ${new Date(covFor.last * 1000).toISOString().slice(0, 10)}` : undefined}
+        onUndo={() => (activePane === "pair" ? pairPane : mainPane).current?.undo()}
+        onRedo={() => (activePane === "pair" ? pairPane : mainPane).current?.redo()}
+      />
+
+      <DataDialog open={dlg === "data"} onOpenChange={(o) => setDlg(o ? "data" : null)} cfg={cfg} coverage={coverage} health={health} onSynced={refreshCoverage} />
+      <StatsDialog open={dlg === "stats"} onOpenChange={(o) => setDlg(o ? "stats" : null)} account={account} symbol={symbol} digits={info.digits} tzMin={tzMin} onLoadSession={loadSession} currentSession={session?.id} />
+      <SettingsDialog open={dlg === "settings"} onOpenChange={(o) => setDlg(o ? "settings" : null)} settings={settings} setSettings={setSettings} cfg={cfg} />
+      <ReplayStartDialog
+        open={dlg === "replay"}
+        onOpenChange={(o) => setDlg(o ? "replay" : null)}
+        range={cfg.range}
+        coverage={covFor}
+        tzMin={tzMin}
+        onStart={(t) => startReplay(t)}
+        onPick={() => {
+          const c = mainPane.current?.ctrl
+          if (c) { c.pickMode = true; c.setTool("cursor") }
+          setDlg(null)
+        }}
+        tfs={TF_ORDER}
+      />
+    </div>
+  )
+}

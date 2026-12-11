@@ -1,0 +1,47 @@
+{
+  "name": "denslab-replay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local bar replay and manual backtesting for XAUUSD and NASDAQ, with SMT against XAGUSD and S&P 500. Data from your own MetaTrader 5 terminal through its built-in MCP server.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "concurrently -k -n api,web -c cyan,green \"node --watch-path=server server/index.mjs\" \"vite\"",
+    "dev:api": "node --watch-path=server server/index.mjs",
+    "dev:web": "vite",
+    "build": "tsc -b && vite build",
+    "start": "node server/index.mjs",
+    "sync": "node server/sync.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "typecheck": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lightweight-charts": "^5.4.0",
+    "lucide-react": "^1.89.0",
+    "radix-ui": "^1.8.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
