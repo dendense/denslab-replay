@@ -63,23 +63,11 @@ export interface Overlay {
 }
 
 export interface Zone {
-  from: number // time the zone starts
-  to?: number // time it ends; drawn to the right edge when missing
+  from: number // time the zone starts (drawn to the right edge)
   top: number
   bottom: number
   color: string
   label: string
-}
-
-/** A short horizontal price line with its label at the right end (setup levels, liquidity). */
-export interface Segment {
-  from: number
-  to: number
-  price: number
-  color: string
-  label: string
-  width?: number
-  dashed?: boolean
 }
 
 export interface SessionBox {
@@ -154,7 +142,6 @@ export interface RenderState {
   overlays: Overlay[]
   sessions: SessionBox[]
   zones: Zone[]
-  segments: Segment[]
   hidden: boolean
   cursorTime: number | null // replay cursor: shade the future
   quick: number | null // last price: show the long/short buttons on its line (replay only)
@@ -192,10 +179,8 @@ class Renderer implements IPrimitivePaneRenderer {
         const y2 = c.series.priceToCoordinate(z.bottom)
         if (!a || y2 == null || a.x > mediaSize.width) continue
         const x0 = Math.max(a.x, 0)
-        const x1 = z.to == null ? mediaSize.width : toXY(c, { time: z.to, price: z.top })?.x ?? mediaSize.width
-        if (x1 <= x0) continue
         ctx.fillStyle = z.color
-        ctx.fillRect(x0, Math.min(a.y, y2), x1 - x0, Math.max(1, Math.abs(y2 - a.y)))
+        ctx.fillRect(x0, Math.min(a.y, y2), mediaSize.width - x0, Math.max(1, Math.abs(y2 - a.y)))
         ctx.font = FONT
         ctx.fillStyle = "rgba(236,242,240,0.55)"
         ctx.textBaseline = "middle"
@@ -212,7 +197,6 @@ class Renderer implements IPrimitivePaneRenderer {
       const W = mediaSize.width
       const H = mediaSize.height
       for (const o of s.overlays) this.overlay(ctx, c, o)
-      for (const g of s.segments) this.segment(ctx, c, g, W)
       if (!s.hidden) {
         for (const d of s.drawings) this.drawing(ctx, c, d, W, H, d.id === s.selected, d.id === s.hover)
       }
@@ -260,24 +244,6 @@ class Renderer implements IPrimitivePaneRenderer {
       if (o.side) label(ctx, o.label, b.x, b.y + (o.side === "above" ? -13 : 13), o.color, "#0c0b0b", "center")
       else label(ctx, o.label, (a.x + b.x) / 2, (a.y + b.y) / 2 - 12, o.color, "#0c0b0b", "center")
     }
-  }
-
-  private segment(ctx: CanvasRenderingContext2D, c: Ctx, g: Segment, W: number) {
-    const a = toXY(c, { time: g.from, price: g.price })
-    const b = toXY(c, { time: g.to, price: g.price })
-    if (!a || !b || b.x < 0 || a.x > W) return
-    ctx.strokeStyle = g.color
-    ctx.lineWidth = g.width ?? 1
-    ctx.setLineDash(g.dashed ? [2, 3] : [])
-    ctx.beginPath()
-    ctx.moveTo(a.x, Math.round(a.y) + 0.5)
-    ctx.lineTo(b.x, Math.round(a.y) + 0.5)
-    ctx.stroke()
-    ctx.setLineDash([])
-    ctx.font = FONT
-    ctx.fillStyle = g.color
-    ctx.textBaseline = "middle"
-    ctx.fillText(g.label, b.x + 6, a.y)
   }
 
   private order(ctx: CanvasRenderingContext2D, c: Ctx, o: OrderLine, W: number, labelRight: number) {
@@ -506,7 +472,7 @@ class BackgroundView implements IPrimitivePaneView {
 
 export class DrawingPrimitive implements ISeriesPrimitive<Time> {
   ctx: Ctx | null = null
-  state: RenderState = { drawings: [], draft: null, selected: null, hover: null, orders: [], overlays: [], sessions: [], zones: [], segments: [], hidden: false, cursorTime: null, quick: null }
+  state: RenderState = { drawings: [], draft: null, selected: null, hover: null, orders: [], overlays: [], sessions: [], zones: [], hidden: false, cursorTime: null, quick: null }
   private views: IPrimitivePaneView[]
   private requestUpdate: (() => void) | null = null
 

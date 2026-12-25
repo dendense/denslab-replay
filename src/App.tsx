@@ -12,14 +12,12 @@ import { StatsDialog } from "@/components/StatsDialog"
 import { SettingsDialog, DEFAULT_SETTINGS, FVG_TFS, mergeSettings, type Settings, type FvgTf } from "@/components/SettingsDialog"
 import { EMA_COLORS } from "@/components/IndicatorMenu"
 import { atrAt, emaSeries, fvgs, macd, rsi } from "@/lib/indicators"
-import { IfvgPanel, IFVG_COLORS } from "@/components/IfvgPanel"
-import { detectIfvg, type IfvgResult, type IfvgSetup } from "@/lib/ifvg"
 import { ReplayStartDialog } from "@/components/ReplayStartDialog"
 import { Feed } from "@/replay/feed"
 import { detectSmt } from "@/replay/smt"
 import * as broker from "@/replay/broker"
 import { advance as paperAdvance, type PaperState, type Seen } from "@/replay/paper"
-import type { Drawing, OrderLine, Overlay, Segment, SessionBox, ToolId, Zone } from "@/chart/drawings"
+import type { Drawing, OrderLine, Overlay, SessionBox, ToolId, Zone } from "@/chart/drawings"
 import { UP, DOWN } from "@/chart/drawings"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -204,10 +202,6 @@ export default function App() {
   // Higher-timeframe bars for FVG, fetched up to the replay cursor only (no look-ahead).
   const fvgBars = useRef(new Map<FvgTf, { key: string; bucket: number; bars: Bar[] }>())
 
-  // IFVG setups: recomputed when a candle closes or the data behind them changes.
-  const ifvgCache = useRef<{ key: string; res: IfvgResult } | null>(null)
-  const [ifvgSetup, setIfvgSetup] = useState<IfvgSetup | null>(null)
-
   const redrawIndicators = useCallback(() => {
     const m = mainPane.current?.ctrl
     const f = feed.current
@@ -219,63 +213,25 @@ export default function App() {
 
     const now = f.mode === "replay" ? f.cursor : Math.floor(Date.now() / 1000)
     const zones: Zone[] = []
-    const segments: Segment[] = []
-    // Bars of a higher timeframe up to `now`, from the cache; a new bucket is fetched once.
-    const htfBars = (tf: FvgTf) => {
+    for (const tf of FVG_TFS) {
+      if (!i.fvg[tf]) continue
       const key = `${f.symbol}:${f.mode}`
       const bucket = floorTf(now, tf)
       const have = fvgBars.current.get(tf)
       if (!have || have.key !== key || have.bucket !== bucket) {
         // Placeholder so a burst of steps sends one request; redraw when it lands.
         fvgBars.current.set(tf, { key, bucket, bars: have?.key === key ? have.bars : [] })
-        // Live polling only refreshes the chart timeframe, so bring this one up to date first.
-        const fresh = f.mode === "live" ? api.latest(f.symbol, tf).catch(() => {}) : Promise.resolve()
-        fresh.then(() => api.barsBefore(f.symbol, tf, f.mode === "replay" ? now : undefined, 600)).then((b) => {
+        api.barsBefore(f.symbol, tf, f.mode === "replay" ? now : undefined, 300).then((b) => {
           const cur = fvgBars.current.get(tf)
           if (cur && cur.key === key && cur.bucket === bucket) { cur.bars = b; redrawRef.current() }
         }).catch(() => {})
       }
-      return fvgBars.current.get(tf)!.bars
-    }
-    for (const tf of FVG_TFS) {
-      if (!i.fvg[tf]) continue
-      for (const z of fvgs(htfBars(tf).slice(-300), TF_SEC[tf], now, bars, 12, i.fvgMinAtr)) {
+      const src = fvgBars.current.get(tf)!.bars
+      for (const z of fvgs(src, TF_SEC[tf], now, bars, 12, i.fvgMinAtr)) {
         zones.push({ from: z.time, top: z.top, bottom: z.bottom, color: z.dir === "bull" ? "rgba(36,171,126,0.13)" : "rgba(226,73,66,0.13)", label: `FVG ${tf}` })
       }
     }
-
-    if (i.ifvg.on && f.step <= TF_SEC.H1) {
-      const htf = FVG_TFS.filter((t) => TF_SEC[t] > f.step).map((t) => ({ tf: t, sec: TF_SEC[t], bars: htfBars(t) }))
-      const pb = pairFeed.current?.bars ?? []
-      const span = (b: Bar[]) => `${b.length}/${b[0]?.time}/${b.at(-1)?.time}`
-      const key = [f.symbol, f.tf, f.mode, floorTf(now, f.tf), span(bars), span(pb), ...htf.map((h) => span(h.bars)), JSON.stringify(i.ifvg)].join("|")
-      if (ifvgCache.current?.key !== key) ifvgCache.current = { key, res: detectIfvg(bars, f.step, now, htf, pb, i.ifvg) }
-      const { setups, liquidity } = ifvgCache.current.res
-      const end = bars.at(-1)?.time ?? now
-      const shown = setups.slice(-5)
-      // A target that is also a session or daily level shares one line and label.
-      const targets = new Map<number, string>()
-      shown.forEach((s, k) => {
-        const latest = k === shown.length - 1
-        const col = s.status === "stopped" ? IFVG_COLORS.stopped : IFVG_COLORS[s.dir]
-        segments.push({ from: s.gap.time, to: s.time + 6 * f.step, price: s.entry, color: col, width: 2, label: s.dir === "long" ? "IFVG ▲" : "IFVG ▼" })
-        if (!latest || s.status === "stopped") return
-        zones.push({ from: s.gap.time, to: s.time + f.step, top: s.gap.top, bottom: s.gap.bottom, color: "rgba(154,168,165,0.2)", label: "" })
-        const levels = [["SL", s.sl, IFVG_COLORS.stopped, s.slTime], ["BE", s.be, IFVG_COLORS.be, s.time], ["TP1", s.tp1, IFVG_COLORS.tp, s.time], ["TP2", s.tp2, IFVG_COLORS.tp, s.time]] as const
-        for (const [label, price, color, from] of levels) {
-          if (price == null) continue
-          if (liquidity.some((l) => l.price === price)) targets.set(price, label)
-          else segments.push({ from, to: s.time + 12 * f.step, price, color, label, dashed: true })
-        }
-      })
-      for (const l of liquidity) {
-        const t = targets.get(l.price)
-        segments.push({ from: l.time, to: end + 2 * f.step, price: l.price, color: t ? IFVG_COLORS.tp : IFVG_COLORS.liquidity, label: t ? `${t} · ${l.label}` : l.label, dashed: true })
-      }
-      setIfvgSetup(setups.at(-1) ?? null)
-    } else setIfvgSetup(null)
     m.setZones(zones)
-    m.setSegments(segments)
   }, [])
   const redrawRef = useRef(redrawIndicators)
   redrawRef.current = redrawIndicators
@@ -718,17 +674,6 @@ export default function App() {
                 onCrosshair: (_b, t) => pairPane.current?.ctrl.setCrosshairTime(t),
               }}
             />
-            {ind.ifvg.on && (
-              <IfvgPanel
-                setup={ifvgSetup}
-                supported={TF_SEC[tf] <= TF_SEC.H1}
-                pair={smt ? pair : null}
-                digits={info.digits}
-                tzMin={tzMin}
-                lots={ifvgSetup && spec ? broker.lotsForRisk((account.balance * settings.riskPct) / 100, ifvgSetup.entry, ifvgSetup.sl, spec) : null}
-                riskPct={settings.riskPct}
-              />
-            )}
             {mode === "replay" && (
               <ReplayBar
                 lift={((ind.macd ? 1 : 0) + (ind.rsi ? 1 : 0)) * 91}

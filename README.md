@@ -29,7 +29,6 @@ denslab·replay pulls the bars from the MetaTrader 5 terminal you already use, t
 - **SMT divergence.** XAUUSD is paired with XAGUSD, NAS100 with the S&P 500. The correlated chart sits below with synced time, crosshair and zoom, and SMT swings are marked on both. In replay the detection only uses bars you have already seen.
 - **Candle close countdown** under the last price on every timeframe, on both charts. Live it follows the clock; in replay it follows the replay cursor.
 - **Indicators, off by default.** EMA 50/100/200, MACD (12, 26, 9), RSI (14) and fair value gaps from the 15m, 30m, 1h and 4h charts, switched on from the Indicators menu in the top bar.
-- **IFVG setups with a checklist.** Marks inversion fair value gap setups with entry, stop, break-even and two targets, and shows a Checklist / Status box: Liquidity Sweep, HTF PDA Delivery, Volume, IFVG, Clear Targets and SMT. Off by default; see [IFVG checklist](#ifvg-checklist).
 - **Drawing tools.** Trend line, ray, extended line, horizontal line and ray, vertical line, rectangle, Fibonacci retracement, long and short position, text and measure. Magnet snaps to OHLC. Drawings are stored per symbol, in price and time, so they stay put across timeframes. Undo and redo included.
 - **Simulated trading.** Market, limit and stop orders with stop loss and take profit, sized by lots or by % risk. Spread comes from each MT5 bar or a fixed value. Drag SL/TP lines on the chart; turn a long/short drawing into an order in one click.
 - **Statistics.** Net profit, win rate, profit factor, average R, expectancy, max drawdown, an equity curve, and results per session (Asia, London, New York). **Export CSV** saves the closed trades. Each trade records its spread assumption: `mt5` (the spread stored with each bar), `manual` (the fixed value from Settings) or `mixed` (the mode changed while it was open), plus the spread in points at entry and exit. Two people who replay the same day can compare their spread assumptions directly instead of guessing from screenshots.
@@ -153,33 +152,6 @@ All indicators start off. Turn them on from **Indicators** in the top bar; the c
 - **MACD (12, 26, 9)** and **RSI (14, Wilder)** each get their own pane under the price chart.
 - **FVG 15M, 30M, 1H, 4H.** A fair value gap is a three-candle pattern: bullish when the low of candle 3 is above the high of candle 1, bearish when the high of candle 3 is below the low of candle 1. The zone runs from the middle candle to the right edge, and is removed once price trades through all of it. Thin gaps are hidden: a gap must be at least 0.5 × ATR(14) of its own timeframe, measured when it formed (Settings → FVG minimum size; about a quarter of all gaps pass on XAUUSD and NAS100). Pick "Show all gaps" to turn the filter off. Gaps from a higher timeframe are shown on any chart timeframe. In replay a gap appears only after its third candle has closed, and only bars before the cursor are used.
 
-### IFVG checklist
-
-Turn on **Indicators → IFVG setups** (M1 to H1). It is a review aid, not a signal service. A setup prints when a candle closes and all of this has happened, in order (short shown; long is the mirror image):
-
-1. **Liquidity sweep.** Price trades above a swing high (5 bars each side), the last Asia or London high, or the previous day high.
-2. **Fair value gap.** The move up into that high left a bullish gap.
-3. **Inversion.** Within 15 candles of the sweep, a candle closes below that gap. With several gaps in the move, the newest one counts.
-4. **HTF delivery** (can be turned off). Price tapped a bearish M15, M30, H1 or H4 gap that is still open.
-5. **Not too late.** The candle has not closed past TP1.
-
-The stop sits at the sweep wick. BE, TP1 and TP2 are the nearest liquidity levels on the other side.
-
-| Checklist row | Met when |
-| --- | --- |
-| Liquidity Sweep | Always, for a printed setup (step 1) |
-| HTF PDA Delivery | Step 4 holds |
-| Volume | The inversion candle's tick volume is above the average of the 20 candles before it |
-| IFVG | Always, for a printed setup (step 3) |
-| Clear Targets | TP1 and TP2 exist and TP1 is at least 1R away |
-| SMT | The correlated symbol did not take its own matching high or low. Needs the SMT chart |
-
-A dash means the row could not be checked. The header shows the direction, the time the setup printed and its status: Active, TP1 hit, TP2 hit, Stopped, or Replaced by an opposite setup. If one candle touches both the stop and a target, the stop counts. Menu options: Require HTF delivery (on), Require SMT, Long only, Short only.
-
-Asia is 00:00–08:00 UTC and London 08:00–14:30 UTC here (20:00–04:00 and 04:00–10:30 at UTC−4), which differs from the session shading. The thresholds are constants at the top of `src/lib/ifvg.ts`. Detection reads closed candles only, so replay shows what you would have seen live.
-
-The idea follows the public description of [JW IFVG Indicator Pro](https://www.tradingview.com/v/GQxGs2x0/) by Jattwood11. Its source is closed, so this is an independent implementation: the Volume and Clear Targets rules are our own, and the two will not always print the same setups.
-
 ### SMT
 
 A swing high or low is a fractal pivot with N bars on each side (Settings → SMT swing strength, default 5). Swings on the two charts are matched when they are within three bars of each other.
@@ -212,7 +184,6 @@ MetaTrader 5 ── MCP (read-only) ──▶ server/  ── SQLite (data/repla
 | `src/lib/exportCsv.ts` | Trade export with the spread assumption per trade |
 | `src/replay/smt.ts` | Pivots and SMT divergence |
 | `src/lib/indicators.ts` | EMA, MACD, RSI and fair value gaps |
-| `src/lib/ifvg.ts` | IFVG setups, liquidity levels and the checklist |
 | `src/chart/` | Chart controller, drawing tools and hit testing |
 | `src/components/ui/` | Dens-UI components |
 | `scripts/setup.mjs` | Install wizard |
@@ -324,7 +295,6 @@ Buka <http://localhost:5178>.
 - Tool Long/Short bisa langsung dijadikan order lewat tombol **Place order**.
 - Hitung mundur candle close tampil di bawah harga terakhir pada setiap TF. Di replay, hitungannya mengikuti kursor replay.
 - Menu **Indicators** di top bar: EMA 50/100/200, MACD, RSI, dan FVG 15M/30M/1H/4H. Semua mati secara default. FVG tipis disembunyikan: gap minimal 0,5 × ATR(14) di TF-nya (atur di Settings → FVG minimum size).
-- **Indicators → IFVG setups**: menandai setup IFVG (M1–H1) beserta box Checklist/Status: Liquidity Sweep, HTF PDA Delivery, Volume, IFVG, Clear Targets, SMT. Arahkan kursor ke tiap baris untuk melihat alasannya. Ini alat bantu review, bukan sinyal.
 - Statistik: net profit, win rate, profit factor, rata-rata R, drawdown, kurva equity, hasil per sesi.
 - Simbol harus tampil di **Market Watch** MT5 supaya history-nya bisa diambil.
 

@@ -15,9 +15,8 @@ const Swatch = ({ color }: { color: string }) => <span className="ml-auto h-0.5 
 
 export function IndicatorMenu(p: { value: Indicators; onChange: (v: Indicators) => void }) {
   const v = p.value
-  const on = [v.ema50, v.ema100, v.ema200, v.macd, v.rsi, ...FVG_TFS.map((t) => v.fvg[t]), v.ifvg.on].filter(Boolean).length
+  const on = [v.ema50, v.ema100, v.ema200, v.macd, v.rsi, ...FVG_TFS.map((t) => v.fvg[t])].filter(Boolean).length
   const set = (patch: Partial<Indicators>) => p.onChange({ ...v, ...patch })
-  const setIfvg = (patch: Partial<Indicators["ifvg"]>) => set({ ifvg: { ...v.ifvg, ...patch } })
   // Keep the menu open while toggling several items.
   const keep = (e: Event) => e.preventDefault()
   return (
@@ -51,26 +50,6 @@ export function IndicatorMenu(p: { value: Indicators; onChange: (v: Indicators) 
             FVG {t.replace("M", "").replace("H1", "1H").replace("H4", "4H")}{t.startsWith("M") ? "M" : ""}
           </DropdownMenuCheckboxItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Setup checklist</DropdownMenuLabel>
-        <DropdownMenuCheckboxItem checked={v.ifvg.on} onSelect={keep} onCheckedChange={(c) => setIfvg({ on: !!c })}>
-          IFVG setups <span className="num ml-auto text-[11px] text-muted-foreground">M1–H1</span>
-        </DropdownMenuCheckboxItem>
-        {v.ifvg.on && (
-          <>
-            <DropdownMenuCheckboxItem checked={v.ifvg.requireHtf} onSelect={keep} onCheckedChange={(c) => setIfvg({ requireHtf: !!c })}>
-              Require HTF delivery
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem checked={v.ifvg.requireSmt} onSelect={keep} onCheckedChange={(c) => setIfvg({ requireSmt: !!c })}>
-              Require SMT
-            </DropdownMenuCheckboxItem>
-            {([["long", "Long only"], ["short", "Short only"]] as const).map(([b, l]) => (
-              <DropdownMenuCheckboxItem key={b} checked={v.ifvg.bias === b} onSelect={keep} onCheckedChange={(c) => setIfvg({ bias: c ? b : "both" })}>
-                {l}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
