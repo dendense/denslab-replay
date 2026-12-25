@@ -27,6 +27,7 @@ import {
   type Hit,
   type OrderLine,
   type Overlay,
+  type Segment,
   type SessionBox,
   type ToolId,
   type Zone,
@@ -271,6 +272,9 @@ export class ChartController {
     this.countdown.set(last.close, fmtCountdown(left), bg, isLight(bg) ? "#0c0b0b" : "#ffffff")
   }
 
+  setSegments(s: Segment[]) {
+    this.prim.update({ segments: s })
+  }
   setZones(z: Zone[]) {
     this.prim.update({ zones: z })
   }

@@ -9,6 +9,13 @@ import type { CANDLE_THEMES } from "@/chart/controller"
 export type FvgTf = "M15" | "M30" | "H1" | "H4"
 export const FVG_TFS: FvgTf[] = ["M15", "M30", "H1", "H4"]
 
+export interface IfvgSettings {
+  on: boolean
+  requireHtf: boolean
+  requireSmt: boolean
+  bias: "both" | "long" | "short"
+}
+
 export interface Indicators {
   ema50: boolean
   ema100: boolean
@@ -18,6 +25,8 @@ export interface Indicators {
   fvg: Record<FvgTf, boolean>
   /** Minimum gap height as a multiple of ATR(14) on the gap's timeframe; 0 shows all. */
   fvgMinAtr: number
+  /** IFVG setups with the checklist box. */
+  ifvg: IfvgSettings
 }
 
 export const DEFAULT_INDICATORS: Indicators = {
@@ -28,6 +37,7 @@ export const DEFAULT_INDICATORS: Indicators = {
   rsi: false,
   fvg: { M15: false, M30: false, H1: false, H4: false },
   fvgMinAtr: 0.5,
+  ifvg: { on: false, requireHtf: true, requireSmt: false, bias: "both" },
 }
 
 export interface Settings {
@@ -75,7 +85,7 @@ export function mergeSettings(saved: Partial<Settings> | null): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
-    indicators: { ...DEFAULT_INDICATORS, ...ind, fvg: { ...DEFAULT_INDICATORS.fvg, ...ind?.fvg } },
+    indicators: { ...DEFAULT_INDICATORS, ...ind, fvg: { ...DEFAULT_INDICATORS.fvg, ...ind?.fvg }, ifvg: { ...DEFAULT_INDICATORS.ifvg, ...ind?.ifvg } },
   }
 }
 
