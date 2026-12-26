@@ -33,7 +33,7 @@ denslab·replay pulls the bars from the MetaTrader 5 terminal you already use, t
 - **Simulated trading.** Market, limit and stop orders with stop loss and take profit, sized by lots or by % risk. Spread comes from each MT5 bar or a fixed value. Drag SL/TP lines on the chart; turn a long/short drawing into an order in one click.
 - **Statistics.** Net profit, win rate, profit factor, average R, expectancy, max drawdown, an equity curve, and results per session (Asia, London, New York). **Export CSV** saves the closed trades. Each trade records its spread assumption: `mt5` (the spread stored with each bar), `manual` (the fixed value from Settings) or `mixed` (the mode changed while it was open), plus the spread in points at entry and exit. Two people who replay the same day can compare their spread assumptions directly instead of guessing from screenshots.
 - **Sessions you can save.** Save a replay with its trades and come back to it later.
-- **Session shading** for Asia, London and New York, and a chart time zone of your choice.
+- **Session boxes** for Asia, London and New York, each framing that session's high and low, and a chart time zone of your choice.
 
 ## Requirements
 

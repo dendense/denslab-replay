@@ -108,7 +108,7 @@ export function SettingsDialog(p: { open: boolean; onOpenChange: (o: boolean) =>
             </SelectContent>
           </Select>
 
-          <Label htmlFor="sess">Session shading</Label>
+          <Label htmlFor="sess">Session boxes</Label>
           <Switch id="sess" checked={s.sessions} onCheckedChange={(v) => set({ sessions: v })} />
 
           <Label>SMT swing strength</Label>

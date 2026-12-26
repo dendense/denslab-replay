@@ -128,7 +128,7 @@ export default function App() {
     const m = mainPane.current?.ctrl
     const f = feed.current
     if (!m || !f) return
-    // session shading (intraday only)
+    // session boxes (intraday only)
     if (settings.sessions && TF_SEC[f.tf] <= 3600 && m.bars.length) {
       const boxes: SessionBox[] = []
       const from = floorTf(m.bars[0].time, "D1")
@@ -136,9 +136,9 @@ export default function App() {
       for (let d = from; d <= to; d += 86400) {
         const dow = new Date(d * 1000).getUTCDay()
         if (dow === 0 || dow === 6) continue
-        boxes.push({ from: d, to: d + 7 * 3600, color: "rgba(235,227,165,0.035)", label: "Asia" })
-        boxes.push({ from: d + 7 * 3600, to: d + 12 * 3600, color: "rgba(25,163,164,0.05)", label: "London" })
-        boxes.push({ from: d + 12 * 3600, to: d + 21 * 3600, color: "rgba(69,110,209,0.055)", label: "New York" })
+        boxes.push({ from: d, to: d + 7 * 3600, color: "rgba(235,227,165,0.05)", stroke: "rgba(235,227,165,0.45)", label: "Asia" })
+        boxes.push({ from: d + 7 * 3600, to: d + 12 * 3600, color: "rgba(25,163,164,0.07)", stroke: "rgba(25,163,164,0.6)", label: "London" })
+        boxes.push({ from: d + 12 * 3600, to: d + 21 * 3600, color: "rgba(69,110,209,0.07)", stroke: "rgba(105,140,230,0.6)", label: "New York" })
       }
       m.setSessions(boxes)
     } else m.setSessions([])

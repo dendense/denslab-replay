@@ -73,8 +73,44 @@ export interface Zone {
 export interface SessionBox {
   from: number
   to: number
+  /** Fill colour of the box. */
   color: string
+  /** Border and label colour. */
+  stroke: string
   label: string
+}
+
+/** A session box sized to the bars inside it: high to low, and as far right as the bars reach. */
+export interface MeasuredSession extends SessionBox {
+  high: number
+  low: number
+  /** Right edge: the session end, or the end of the last bar while the session is still forming. */
+  end: number
+}
+
+/** Size each session to the high and low of the bars inside [from, to). Sessions with no bars are left out. */
+export function measureSessions(defs: SessionBox[], bars: { time: number; high: number; low: number }[], stepSec: number): MeasuredSession[] {
+  const out: MeasuredSession[] = []
+  for (const d of defs) {
+    let lo = 0
+    let hi = bars.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (bars[mid].time < d.from) lo = mid + 1
+      else hi = mid
+    }
+    let high = -Infinity
+    let low = Infinity
+    let last = -1
+    for (let i = lo; i < bars.length && bars[i].time < d.to; i++) {
+      if (bars[i].high > high) high = bars[i].high
+      if (bars[i].low < low) low = bars[i].low
+      last = i
+    }
+    if (last < 0) continue
+    out.push({ ...d, high, low, end: Math.min(d.to, bars[last].time + stepSec) })
+  }
+  return out
 }
 
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618]
@@ -140,7 +176,7 @@ export interface RenderState {
   hover: string | null
   orders: OrderLine[]
   overlays: Overlay[]
-  sessions: SessionBox[]
+  sessions: MeasuredSession[]
   zones: Zone[]
   hidden: boolean
   cursorTime: number | null // replay cursor: shade the future
@@ -163,16 +199,23 @@ class Renderer implements IPrimitivePaneRenderer {
     const s = this.owner.state
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
       for (const b of s.sessions) {
-        const a = toXY(c, { time: b.from, price: 0 })
-        const z = toXY(c, { time: b.to, price: 0 })
+        const a = toXY(c, { time: b.from, price: b.high })
+        const z = toXY(c, { time: b.end, price: b.low })
         if (!a || !z || z.x < 0 || a.x > mediaSize.width) continue
+        const x = Math.round(a.x) + 0.5
+        const y = Math.round(a.y) + 0.5
+        const w = Math.max(1, Math.round(z.x - a.x))
+        const h = Math.max(1, Math.round(z.y - a.y))
         ctx.fillStyle = b.color
-        ctx.fillRect(a.x, 0, z.x - a.x, mediaSize.height)
-        if (z.x - a.x < 70) continue
+        ctx.fillRect(x, y, w, h)
+        ctx.strokeStyle = b.stroke
+        ctx.lineWidth = 1
+        ctx.strokeRect(x, y, w, h)
         ctx.font = FONT
-        ctx.fillStyle = "rgba(154,168,165,0.55)"
+        if (ctx.measureText(b.label).width + 4 > w) continue
+        ctx.fillStyle = b.stroke
         ctx.textBaseline = "bottom"
-        ctx.fillText(b.label, Math.max(a.x, 0) + 4, mediaSize.height - 4)
+        ctx.fillText(b.label, Math.max(x, 0) + 4, y - 3)
       }
       for (const z of s.zones) {
         const a = toXY(c, { time: z.from, price: z.top })

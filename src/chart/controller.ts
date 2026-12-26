@@ -28,6 +28,7 @@ import {
   type OrderLine,
   type Overlay,
   type SessionBox,
+  measureSessions,
   type ToolId,
   type Zone,
 } from "./drawings"
@@ -185,7 +186,7 @@ export class ChartController {
     this.candles.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })))
     this.volume.setData(bars.map((b) => this.volBar(b)))
     if (range) this.setVisibleTimeRange(range)
-    this.prim.update({})
+    this.measureSessions()
   }
 
   /** Add older bars to the left without moving the view. */
@@ -211,6 +212,7 @@ export class ChartController {
       this.candles.update({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })
       this.volume.update(this.volBar(b))
     }
+    if (bs.length && this.sessionDefs.length) this.measureSessions()
   }
 
   visibleTimeRange() {
@@ -259,8 +261,14 @@ export class ChartController {
   setOverlays(o: Overlay[]) {
     this.prim.update({ overlays: o })
   }
+  /** Session windows to frame; each box is sized to the bars inside it and follows them as they change. */
   setSessions(s: SessionBox[]) {
-    this.prim.update({ sessions: s })
+    this.sessionDefs = s
+    this.measureSessions()
+  }
+  private sessionDefs: SessionBox[] = []
+  private measureSessions() {
+    this.prim.update({ sessions: measureSessions(this.sessionDefs, this.bars, this.stepSec) })
   }
   /** Refresh the candle close countdown; `now` is the wall clock live, the cursor in replay. */
   updateCountdown(now: number) {
