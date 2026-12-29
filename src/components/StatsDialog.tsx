@@ -5,9 +5,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { api, type SessionSummary } from "@/lib/api"
 import * as broker from "@/replay/broker"
-import { fmtMoney, fmtPrice, fmtTime } from "@/lib/time"
+import { fmtMoney, fmtPrice, fmtTime, SESSIONS } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { tradesCsv } from "@/lib/exportCsv"
+
+/** A session's hours in the chart time zone; "Off" is what is left of the day. */
+function sessionHours(name: string, tzMin: number) {
+  const x = SESSIONS.find((s) => s.name === name) ?? { from: SESSIONS[SESSIONS.length - 1].to, to: SESSIONS[0].from }
+  return `${fmtTime(x.from, tzMin, false)}–${fmtTime(x.to, tzMin, false)}`
+}
 
 export function StatsDialog(p: {
   open: boolean
@@ -69,7 +75,7 @@ export function StatsDialog(p: {
             <table className="num w-full text-[12px]">
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th className="py-1 font-semibold">Session (UTC)</th>
+                  <th className="py-1 font-semibold">Session</th>
                   <th className="py-1 font-semibold">Trades</th>
                   <th className="py-1 font-semibold">Win rate</th>
                   <th className="py-1 text-right font-semibold">Net</th>
@@ -78,7 +84,7 @@ export function StatsDialog(p: {
               <tbody>
                 {(Object.entries(s.bySession) as [string, { trades: number; net: number; wins: number }][]).map(([k, v]) => (
                   <tr key={k} className="border-t border-border">
-                    <td className="py-1.5 font-sans">{k} <span className="text-muted-foreground">{k === "Asia" ? "00–07" : k === "London" ? "07–12" : k === "New York" ? "12–21" : "21–24"}</span></td>
+                    <td className="py-1.5 font-sans">{k} <span className="text-muted-foreground">{sessionHours(k, p.tzMin)}</span></td>
                     <td>{v.trades}</td>
                     <td>{v.trades ? `${((v.wins / v.trades) * 100).toFixed(0)}%` : "–"}</td>
                     <td className={cn("text-right", v.net > 0 && "text-[#24ab7e]", v.net < 0 && "text-destructive")}>{fmtMoney(v.net)}</td>

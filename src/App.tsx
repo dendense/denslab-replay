@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api, TF_SEC, TF_ORDER, type AppConfig, type Bar, type Coverage, type Health, type Tf, type SavedSession } from "@/lib/api"
-import { floorTf, sessionOf } from "@/lib/time"
+import { floorTf, sessionOf, SESSIONS } from "@/lib/time"
 import { ChartPane, type PaneApi } from "@/components/ChartPane"
 import { ToolRail, TOOL_KEYS } from "@/components/ToolRail"
 import { TopBar } from "@/components/TopBar"
@@ -21,6 +21,12 @@ import type { Drawing, OrderLine, Overlay, SessionBox, ToolId, Zone } from "@/ch
 import { UP, DOWN } from "@/chart/drawings"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const SESSION_COLORS = {
+  Asia: { color: "rgba(235,227,165,0.05)", stroke: "rgba(235,227,165,0.45)" },
+  London: { color: "rgba(25,163,164,0.07)", stroke: "rgba(25,163,164,0.6)" },
+  "New York": { color: "rgba(69,110,209,0.07)", stroke: "rgba(105,140,230,0.6)" },
+}
 
 export default function App() {
   const [cfg, setCfg] = useState<AppConfig | null>(null)
@@ -136,9 +142,7 @@ export default function App() {
       for (let d = from; d <= to; d += 86400) {
         const dow = new Date(d * 1000).getUTCDay()
         if (dow === 0 || dow === 6) continue
-        boxes.push({ from: d, to: d + 7 * 3600, color: "rgba(235,227,165,0.05)", stroke: "rgba(235,227,165,0.45)", label: "Asia" })
-        boxes.push({ from: d + 7 * 3600, to: d + 12 * 3600, color: "rgba(25,163,164,0.07)", stroke: "rgba(25,163,164,0.6)", label: "London" })
-        boxes.push({ from: d + 12 * 3600, to: d + 21 * 3600, color: "rgba(69,110,209,0.07)", stroke: "rgba(105,140,230,0.6)", label: "New York" })
+        for (const x of SESSIONS) boxes.push({ from: d + x.from, to: d + x.to, ...SESSION_COLORS[x.name], label: x.name })
       }
       m.setSessions(boxes)
     } else m.setSessions([])

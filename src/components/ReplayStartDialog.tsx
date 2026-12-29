@@ -5,12 +5,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { Tf } from "@/lib/api"
+import { fmtTime, SESSIONS } from "@/lib/time"
 
 const PRESETS = [
-  { l: "Asia open", h: 0 },
-  { l: "London open", h: 7 },
-  { l: "New York open", h: 13 },
-  { l: "NY 09:30 (cash)", h: 14.5 },
+  ...SESSIONS.map((s) => ({ l: `${s.name} open`, t: s.from })),
+  { l: "NY 09:30 (cash)", t: 14.5 * 3600 },
 ]
 
 export function ReplayStartDialog(p: {
@@ -65,11 +64,10 @@ export function ReplayStartDialog(p: {
         </div>
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map((x) => {
-            const hh = String(Math.floor(x.h)).padStart(2, "0")
-            const mm = x.h % 1 ? "30" : "00"
+            const at = fmtTime(x.t, p.tzMin, false) // the time field is in the chart time zone
             return (
-              <button key={x.l} onClick={() => setTime(`${hh}:${mm}`)} className="chip bg-surface" data-active={time === `${hh}:${mm}`}>
-                {x.l} <span className="num opacity-60">{hh}:{mm}Z</span>
+              <button key={x.l} onClick={() => setTime(at)} className="chip bg-surface" data-active={time === at}>
+                {x.l} <span className="num opacity-60">{at}</span>
               </button>
             )
           })}

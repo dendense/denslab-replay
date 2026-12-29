@@ -52,13 +52,17 @@ export function indexAtOrBefore(bars: { time: number }[], t: number) {
 
 export type SessionName = "Asia" | "London" | "New York" | "Off"
 
-/** Trading session of a UTC timestamp. Asia 00–07, London 07–12, New York 12–21 UTC. */
+/** Session windows in seconds of the UTC day. In WIB (UTC+7): Asia 07:00, London 14:00, New York 20:30 to 04:00. */
+export const SESSIONS = [
+  { name: "Asia", from: 0, to: 7 * 3600 },
+  { name: "London", from: 7 * 3600, to: 13.5 * 3600 },
+  { name: "New York", from: 13.5 * 3600, to: 21 * 3600 },
+] as const
+
+/** Trading session of a UTC timestamp. */
 export function sessionOf(t: number): SessionName {
-  const h = new Date(t * 1000).getUTCHours()
-  if (h < 7) return "Asia"
-  if (h < 12) return "London"
-  if (h < 21) return "New York"
-  return "Off"
+  const sec = t % 86400
+  return SESSIONS.find((s) => sec >= s.from && sec < s.to)?.name ?? "Off"
 }
 
 const pad = (n: number) => String(n).padStart(2, "0")

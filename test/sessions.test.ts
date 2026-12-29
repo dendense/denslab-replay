@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { measureSessions, type SessionBox } from "../src/chart/drawings"
+import { sessionOf } from "../src/lib/time"
 
 const def = (from: number, to: number, label: string): SessionBox => ({ from, to, color: "x", stroke: "y", label })
 const bar = (time: number, high: number, low: number) => ({ time, high, low })
@@ -20,5 +21,13 @@ describe("measureSessions", () => {
 
   it("leaves out sessions with no bars", () => {
     expect(measureSessions([def(1000, 2000, "New York")], bars, 60)).toEqual([])
+  })
+})
+
+describe("sessionOf", () => {
+  const wib = (hm: string) => Date.parse(`2026-12-29T${hm}:00+07:00`) / 1000
+
+  it("opens Asia 07:00, London 14:00 and New York 20:30 WIB", () => {
+    expect(["06:59", "07:00", "13:59", "14:00", "20:29", "20:30", "23:59"].map((t) => sessionOf(wib(t)))).toEqual(["Off", "Asia", "Asia", "London", "London", "New York", "New York"])
   })
 })
