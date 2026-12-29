@@ -52,17 +52,36 @@ export function indexAtOrBefore(bars: { time: number }[], t: number) {
 
 export type SessionName = "Asia" | "London" | "New York" | "Off"
 
-/** Session windows in seconds of the UTC day. In WIB (UTC+7): Asia 07:00, London 14:00, New York 20:30 to 04:00. */
-export const SESSIONS = [
-  { name: "Asia", from: 0, to: 7 * 3600 },
-  { name: "London", from: 7 * 3600, to: 13.5 * 3600 },
-  { name: "New York", from: 13.5 * 3600, to: 21 * 3600 },
-] as const
+/** US daylight saving: 2nd Sunday of March 07:00 UTC to 1st Sunday of November 06:00 UTC. */
+export function usDst(t: number) {
+  const year = new Date(t * 1000).getUTCFullYear()
+  const sunday = (month: number, nth: number, hour: number) => {
+    const first = new Date(Date.UTC(year, month, 1)).getUTCDay()
+    return Date.UTC(year, month, 1 + ((7 - first) % 7) + (nth - 1) * 7, hour) / 1000
+  }
+  return t >= sunday(2, 2, 7) && t < sunday(10, 1, 6)
+}
+
+/**
+ * Session windows on the UTC day of `t`, in seconds of that day. In WIB (UTC+7), US winter: Asia 07:00, London 14:00,
+ * New York 20:30 to 04:00. In US summer London, New York and the close come an hour earlier; Asia does not move.
+ */
+export function sessionsOn(t: number) {
+  // Noon decides the whole day: the clocks change on a Sunday, while the market is closed.
+  const early = usDst(Math.floor(t / 86400) * 86400 + 43200) ? 3600 : 0
+  const london = 7 * 3600 - early
+  const newYork = 13.5 * 3600 - early
+  return [
+    { name: "Asia", from: 0, to: london },
+    { name: "London", from: london, to: newYork },
+    { name: "New York", from: newYork, to: 21 * 3600 - early },
+  ] as const
+}
 
 /** Trading session of a UTC timestamp. */
 export function sessionOf(t: number): SessionName {
   const sec = t % 86400
-  return SESSIONS.find((s) => sec >= s.from && sec < s.to)?.name ?? "Off"
+  return sessionsOn(t).find((s) => sec >= s.from && sec < s.to)?.name ?? "Off"
 }
 
 const pad = (n: number) => String(n).padStart(2, "0")

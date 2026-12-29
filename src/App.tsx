@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api, TF_SEC, TF_ORDER, type AppConfig, type Bar, type Coverage, type Health, type Tf, type SavedSession } from "@/lib/api"
-import { floorTf, sessionOf, SESSIONS } from "@/lib/time"
+import { floorTf, sessionOf, sessionsOn } from "@/lib/time"
 import { ChartPane, type PaneApi } from "@/components/ChartPane"
 import { ToolRail, TOOL_KEYS } from "@/components/ToolRail"
 import { TopBar } from "@/components/TopBar"
@@ -142,7 +142,7 @@ export default function App() {
       for (let d = from; d <= to; d += 86400) {
         const dow = new Date(d * 1000).getUTCDay()
         if (dow === 0 || dow === 6) continue
-        for (const x of SESSIONS) boxes.push({ from: d + x.from, to: d + x.to, ...SESSION_COLORS[x.name], label: x.name })
+        for (const x of sessionsOn(d)) boxes.push({ from: d + x.from, to: d + x.to, ...SESSION_COLORS[x.name], label: x.name })
       }
       m.setSessions(boxes)
     } else m.setSessions([])

@@ -5,14 +5,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { api, type SessionSummary } from "@/lib/api"
 import * as broker from "@/replay/broker"
-import { fmtMoney, fmtPrice, fmtTime, SESSIONS } from "@/lib/time"
+import { fmtMoney, fmtPrice, fmtTime, sessionsOn } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { tradesCsv } from "@/lib/exportCsv"
 
-/** A session's hours in the chart time zone; "Off" is what is left of the day. */
+/** A session's hours in the chart time zone, US winter then summer; "Off" is what is left of the day. */
 function sessionHours(name: string, tzMin: number) {
-  const x = SESSIONS.find((s) => s.name === name) ?? { from: SESSIONS[SESSIONS.length - 1].to, to: SESSIONS[0].from }
-  return `${fmtTime(x.from, tzMin, false)}–${fmtTime(x.to, tzMin, false)}`
+  return [Date.UTC(2026, 0, 15), Date.UTC(2026, 6, 15)]
+    .map((day) => {
+      const all = sessionsOn(day / 1000)
+      const x = all.find((s) => s.name === name) ?? { from: all[2].to, to: all[0].from }
+      return `${fmtTime(x.from, tzMin, false)}–${fmtTime(x.to, tzMin, false)}`
+    })
+    .join(" / ")
 }
 
 export function StatsDialog(p: {
@@ -75,7 +80,7 @@ export function StatsDialog(p: {
             <table className="num w-full text-[12px]">
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th className="py-1 font-semibold">Session</th>
+                  <th className="py-1 font-semibold">Session (US winter / summer)</th>
                   <th className="py-1 font-semibold">Trades</th>
                   <th className="py-1 font-semibold">Win rate</th>
                   <th className="py-1 text-right font-semibold">Net</th>

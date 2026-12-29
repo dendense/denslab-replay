@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { Tf } from "@/lib/api"
-import { fmtTime, SESSIONS } from "@/lib/time"
+import { fmtTime, sessionsOn, usDst } from "@/lib/time"
 
-const PRESETS = [
-  ...SESSIONS.map((s) => ({ l: `${s.name} open`, t: s.from })),
-  { l: "NY 09:30 (cash)", t: 14.5 * 3600 },
-]
+/** Opening times on a date, in seconds of the UTC day; they follow US daylight saving. */
+function presets(date: string) {
+  const day = Date.parse(`${date}T12:00:00Z`) / 1000
+  const open = sessionsOn(day).map((s) => ({ l: `${s.name} open`, t: s.from }))
+  return [...open, { l: "NY 09:30 (cash)", t: (usDst(day) ? 13.5 : 14.5) * 3600 }]
+}
 
 export function ReplayStartDialog(p: {
   open: boolean
@@ -63,7 +65,7 @@ export function ReplayStartDialog(p: {
           </div>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {PRESETS.map((x) => {
+          {presets(date).map((x) => {
             const at = fmtTime(x.t, p.tzMin, false) // the time field is in the chart time zone
             return (
               <button key={x.l} onClick={() => setTime(at)} className="chip bg-surface" data-active={time === at}>
