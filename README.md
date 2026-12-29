@@ -243,6 +243,8 @@ UI components come from [Dens-UI](https://dendense.github.io/dens-ui) (shadcn-st
 
 **"… has no chart data in MT5".** The symbol is hidden. Show it in Market Watch (Ctrl+M, right-click, Symbols).
 
+**Candles sit at the wrong hour, or appear on weekends.** The broker's clock is not UTC and the offset was measured while the market was closed. Set it in `config.json`: `"mt5": { "serverUtcOffset": 2, "serverDst": "us" }` gives GMT+2 in winter and GMT+3 in US summer time, common at prop firms. Use `0` and `"none"` for a UTC server. When you switch brokers, check the offset again, and if the new broker quotes fewer decimals, keep `digits` and add `brokerDigits` so stored spreads keep the same unit.
+
 **A symbol starts later than 2020.** History depth is set by your broker, not by this app. On an Exness demo, for example, XAUUSD goes back to 2019 while USTEC, XAGUSD and US500 start in August 2022, so SMT before that date shows only one chart. Sync finds the first date MT5 has with a few D1 requests and starts there. The Data dialog shows the first stored bar for every series. To get deeper index history, point the symbols at an MT5 account with a broker that keeps more.
 
 **Replay candles jump instead of growing.** Only the display timeframe is stored for that date. Sync M5 or M1.

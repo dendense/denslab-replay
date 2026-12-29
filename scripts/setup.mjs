@@ -144,10 +144,16 @@ async function main() {
     if (!suffix && key === "XAUUSD" && broker.toUpperCase().startsWith("XAUUSD")) suffix = broker.slice(6) || null
     let digits = prev?.digits ?? d.digits
     let contractSize = prev?.contractSize ?? d.contractSize
+    // Stored spreads are in points of the installed `digits`, so keep it and record the broker's own.
+    const installed = readJson(path.join(ROOT, "config.json"))?.symbols?.[key]?.digits
+    let brokerDigits
     if (connected) {
       try {
         const sp = await mt5.symbolSpec(broker)
-        if (sp.digits != null) digits = sp.digits
+        if (sp.digits != null) {
+          digits = installed ?? sp.digits
+          if (sp.digits !== digits) brokerDigits = sp.digits
+        }
         if (sp.contractSize) contractSize = sp.contractSize
         console.log(`    ${c.ok("✓")} ${broker}: ${digits} digits, 1 lot = ${contractSize} units`)
         const now = Math.floor(Date.now() / 1000)
@@ -156,7 +162,7 @@ async function main() {
         console.log(`    ${c.warn("!")} ${e.message}. Using ${digits} digits, contract ${contractSize}.`)
       }
     }
-    symbols[key] = { broker, label: d.label, digits, contractSize, pair: d.pair, role: d.role }
+    symbols[key] = { broker, label: d.label, digits, brokerDigits, contractSize, pair: d.pair, role: d.role }
   }
 
   // 5. range & timeframes
@@ -167,7 +173,7 @@ async function main() {
   const tfAll = ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1"]
   const tfIn = await ask("Timeframes", (existing?.timeframes ?? tfAll).join(","))
   const timeframes = tfIn.split(/[,\s]+/).map((s) => s.toUpperCase()).filter((t) => tfAll.includes(t))
-  const cfg = { mt5: { url }, range: { from, to }, timeframes: timeframes.length ? timeframes : tfAll, symbols }
+  const cfg = { mt5: { ...existing?.mt5, url }, range: { from, to }, timeframes: timeframes.length ? timeframes : tfAll, symbols }
   config.saveConfig(cfg)
   console.log(`  ${c.ok("✓")} wrote config.json`)
 

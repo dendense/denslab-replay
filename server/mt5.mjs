@@ -1,7 +1,7 @@
 // Minimal MCP (Streamable HTTP) client for the MetaTrader 5 built-in MCP server.
 // Read-only by design: only the tools in READ_TOOLS can be called. This app never sends orders
 // to MT5; every trade in replay is simulated in the browser.
-import { env, loadConfig } from "./config.mjs"
+import { env, loadConfig, TF_SEC } from "./config.mjs"
 
 const READ_TOOLS = new Set([
   "get_time_information",
@@ -101,7 +101,28 @@ const json = (r) => {
   try { return JSON.parse(t) } catch { throw new Error("MT5 reply is not JSON: " + t.slice(0, 160)) }
 }
 
-// Candle times from MT5 are in trade-server time. Offset to UTC, rounded to 15 minutes, cached 10 min.
+// Candle times from MT5 are in trade-server time.
+// Set `mt5.serverUtcOffset` (hours, standard time) and `mt5.serverDst` ("us" or "none") in config.json
+// to convert them exactly. Without it the offset is measured from the server's last tick, which is
+// wrong while the market is closed, and history that crosses a DST change lands an hour off.
+
+/** US daylight saving: 2nd Sunday of March 07:00 UTC to 1st Sunday of November 06:00 UTC. */
+export function usDst(sec) {
+  const year = new Date(sec * 1000).getUTCFullYear()
+  const sunday = (month, nth, hour) => {
+    const first = new Date(Date.UTC(year, month, 1)).getUTCDay()
+    return Date.UTC(year, month, 1 + ((7 - first) % 7) + (nth - 1) * 7, hour) / 1000
+  }
+  return sec >= sunday(2, 2, 7) && sec < sunday(10, 1, 6)
+}
+
+/** Seconds the server clock is ahead of UTC at the UTC instant `sec`. */
+export const offsetAt = (sec, stdHours, dst) => (stdHours + (dst === "us" && usDst(sec) ? 1 : 0)) * 3600
+
+/** Server-clock seconds to UTC seconds. */
+export const toUtc = (serverSec, stdHours, dst) => serverSec - offsetAt(serverSec - stdHours * 3600, stdHours, dst)
+
+// Measured offset, rounded to 15 minutes, cached 10 min.
 let offset = { sec: 0, at: 0 }
 export async function serverOffset() {
   if (Date.now() - offset.at < 600000) return offset.sec
@@ -112,14 +133,47 @@ export async function serverOffset() {
   return offset.sec
 }
 
+/** Join sorted lower-timeframe rows into bars of `sec` seconds on UTC boundaries. */
+export function rollUp(rows, sec) {
+  const out = []
+  for (const [t, o, h, l, c, v, sp] of rows) {
+    const key = Math.floor(t / sec) * sec
+    const bar = out.at(-1)
+    if (bar?.[0] !== key) out.push([key, o, h, l, c, v, sp])
+    else {
+      bar[2] = Math.max(bar[2], h)
+      bar[3] = Math.min(bar[3], l)
+      bar[4] = c
+      bar[5] += v
+      bar[6] = Math.min(bar[6], sp)
+    }
+  }
+  return out
+}
+
 const iso = (sec) => new Date(sec * 1000).toISOString().slice(0, 19)
 
 /** Bars [fromSec, toSec] in UTC seconds. Returns [time, o, h, l, c, volume, spread][] sorted. */
 export async function history(brokerSymbol, tf, fromSec, toSec) {
-  const off = await serverOffset()
+  const cfg = loadConfig()
+  const std = cfg.mt5?.serverUtcOffset
+  const fixed = Number.isFinite(std)
+  // The app puts H4 and D1 on UTC boundaries. A server on another clock starts them elsewhere, so build them from H1.
+  if (fixed && std !== 0 && (tf === "H4" || tf === "D1")) {
+    const sec = TF_SEC[tf]
+    const CHUNK = 4000 * 3600
+    const hours = []
+    for (let t = Math.floor(fromSec / sec) * sec; t <= toSec; t += CHUNK) hours.push(...(await history(brokerSymbol, "H1", t, Math.min(t + CHUNK - 1, toSec))))
+    return rollUp(hours, sec)
+  }
+  const measured = fixed ? 0 : await serverOffset()
+  const off = (utc) => (fixed ? offsetAt(utc, std, cfg.mt5.serverDst) : measured)
+  // Stored spreads are in points of `digits`. A broker quoting with fewer digits (brokerDigits) is scaled up.
+  const sym = Object.values(cfg.symbols).find((x) => x.broker === brokerSymbol)
+  const spreadScale = sym?.brokerDigits != null ? 10 ** (sym.digits - sym.brokerDigits) : 1
   let r
   try {
-    r = await callRead("get_chart_history", { symbol: brokerSymbol, period: tf, datetime_from: iso(fromSec + off), datetime_to: iso(toSec + off) })
+    r = await callRead("get_chart_history", { symbol: brokerSymbol, period: tf, datetime_from: iso(fromSec + off(fromSec)), datetime_to: iso(toSec + off(toSec)) })
   } catch (e) {
     if (/symbol not found/i.test(e.message)) throw new Error(`${brokerSymbol} has no chart data in MT5. Show it in Market Watch first (Ctrl+M, right-click, Symbols)`)
     throw e
@@ -127,9 +181,10 @@ export async function history(brokerSymbol, tf, fromSec, toSec) {
   const j = json(r)
   const rows = []
   for (const c of j.history || []) {
-    const t = Math.floor(Date.parse(c.time + "Z") / 1000) - off
+    const srv = Math.floor(Date.parse(c.time + "Z") / 1000)
+    const t = fixed ? toUtc(srv, std, cfg.mt5.serverDst) : srv - measured
     if (!Number.isFinite(t)) continue
-    rows.push([t, +c.open, +c.high, +c.low, +c.close, +(c.tick_volume ?? c.volume ?? c.real_volume ?? 0), +(c.spread ?? 0)])
+    rows.push([t, +c.open, +c.high, +c.low, +c.close, +(c.tick_volume ?? c.volume ?? c.real_volume ?? 0), Math.round((c.spread ?? 0) * spreadScale)])
   }
   rows.sort((a, b) => a[0] - b[0])
   return rows
